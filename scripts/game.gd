@@ -9,7 +9,15 @@ signal reward_picked
 enum S { HUB, DIVE, MARCH, ARENA, PLACE, DICE, FIGHT, AFTER, GOAL, VICTORY, DEFEAT, REWARD }
 
 const BAG := {"d6": 3, "d4": 2, "d8": 2, "bone": 3} # Vorrat in Odins Höhle
-const BAG_SIZE := 6 # so viele Würfel dürfen mit auf die Karte
+const BAG_BASE := 6 # so viele Würfel dürfen mit auf die Karte
+const SAVE_PATH := "user://runeblot_save.json"
+# Kräuterständer: jeder Sieg trocknet ein neues Kraut, jedes Kraut wirkt dauerhaft
+const HERBS := [
+	{"id": "salbei", "name": "Salbei", "text": "Deine Krieger beginnen mit 2 Leben mehr."},
+	{"id": "thymian", "name": "Thymian", "text": "Ein siebter Würfel passt in den Beutel."},
+	{"id": "kamille", "name": "Kamille", "text": "Der Frühling heilt 3 Leben mehr."},
+	{"id": "majoran", "name": "Majoran", "text": "Odins Gabe bietet vier statt drei Möglichkeiten."},
+]
 const DIE_INFO := {
 	"d6": {"name": "Kraftwürfel", "text": "stärkt den Angriff eigener Krieger im Umkreis", "color": Color("f0c46a")},
 	"d4": {"name": "Eilstein", "text": "eigene Krieger im Umkreis schlagen schneller", "color": Color("5fd0c4")},
@@ -50,6 +58,10 @@ const BONE := Color("f2ecdf")
 
 var state := S.HUB
 var wave_i := 0 # Ort auf der Karte
+var bag_size := BAG_BASE
+var wins := 0
+var herbs := 0 # Anzahl getrockneter Kräuter
+var ui_herbs: Label
 var season_i := 0
 var amb_tint := Color(1, 1, 1)
 var snow: CPUParticles3D
@@ -118,6 +130,7 @@ var t := 0.0
 
 # Testhilfen (Kommandozeile)
 var auto := false
+var wins_override := -1
 var state_count := {}
 var auto_t := 0.0
 var verbose := false
@@ -159,8 +172,9 @@ func _ready() -> void:
 			var r := Vector2(x - 63.5, y - 63.5).length() / 64.0
 			fi.set_pixel(x, y, Color(1, 1, 1, clampf((0.93 - r) * 14.0, 0.0, 1.0)))
 	field_tex = ImageTexture.create_from_image(fi)
-	_spawn_all()
 	_read_args()
+	_load_progress()
+	_spawn_all()
 	_set_state(S.HUB)
 
 
@@ -280,6 +294,8 @@ func _spawn_all() -> void:
 	for i in WARBAND.size():
 		var u := _spawn(WARBAND[i], 0, _slot(i, leader_s), atan2(d0.x, d0.z))
 		u.set_meta("slot", i)
+		u.max_hp += perm_hp
+		u.hp = u.max_hp
 	# Die Gegner des Frühlings stehen schon an ihren Plätzen
 	for w in SPOTS:
 		_spawn_foes(w, 0)
@@ -354,7 +370,7 @@ func _start_season() -> void:
 			snow.emitting = false
 	if season_i == 0:
 		for u in _allies():
-			u.hp = mini(u.max_hp, u.hp + 5)
+			u.hp = mini(u.max_hp, u.hp + (8 if herbs >= 3 else 5))
 	_refresh_hud()
 
 
@@ -418,6 +434,7 @@ func _set_state(s: int) -> void:
 	if verbose:
 		print("STATE ", S.keys()[s], " wave=", wave_i, " allies=", _allies().size(), " foes=", _foes().size(), " t=", snappedf(t, 0.1))
 	ui_title.visible = s == S.HUB
+	ui_herbs.visible = s == S.HUB
 	ui_bag.visible = s == S.HUB
 	ui_hud.visible = s != S.HUB and s != S.DIVE
 	ui_prompt.visible = s in [S.HUB, S.PLACE, S.VICTORY, S.DEFEAT]
@@ -433,6 +450,39 @@ func _set_state(s: int) -> void:
 		get_tree().quit()
 
 
+func _load_progress() -> void:
+	if wins_override >= 0:
+		wins = wins_override
+	elif FileAccess.file_exists(SAVE_PATH):
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+		if data is Dictionary:
+			wins = int((data as Dictionary).get("wins", 0))
+	herbs = mini(wins, HERBS.size())
+	var ids: Array = []
+	var lines: Array[String] = []
+	for i in herbs:
+		ids.append(HERBS[i].id)
+		lines.append("%s  ·  %s" % [HERBS[i].name, HERBS[i].text])
+	hall.set_herbs(ids)
+	if herbs >= 1:
+		perm_hp = 2
+	if herbs >= 2:
+		bag_size = BAG_BASE + 1
+	if lines.is_empty():
+		ui_herbs.text = "Der Kräuterständer ist leer. Jeder Sieg trocknet ein neues Kraut."
+	else:
+		ui_herbs.text = "GETROCKNETE KRÄUTER\n" + "\n".join(lines)
+	_refresh_bag()
+
+
+func _save_progress() -> void:
+	if wins_override >= 0:
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"wins": wins}))
+
+
 func _show_tags(on: bool) -> void:
 	for u in units:
 		if u.has_meta("tag"):
@@ -441,7 +491,7 @@ func _show_tags(on: bool) -> void:
 
 func _refresh_hud() -> void:
 	if state == S.HUB:
-		ui_prompt.text = "Klicke auf die Schale" if _bag_total() == BAG_SIZE else "Wähle %d Würfel für diese Karte" % BAG_SIZE
+		ui_prompt.text = "Klicke auf die Schale" if _bag_total() == bag_size else "Wähle %d Würfel für diese Karte" % bag_size
 		return
 	ui_wave.text = "DER WEG IST FREI" if state in [S.GOAL, S.VICTORY] else "ORT  %d  VON  %d   ·   %s" % [mini(wave_i + 1, SPOTS), SPOTS, String(SEASONS[season_i].name).to_upper()]
 	ui_count.text = "%d Krieger" % _allies().size()
@@ -462,7 +512,7 @@ func _press() -> void:
 
 
 func _start_map() -> void:
-	if _bag_total() != BAG_SIZE:
+	if _bag_total() != bag_size:
 		return
 	_set_state(S.DIVE)
 	hall.hover_target = 1.0
@@ -713,7 +763,7 @@ func _show_rewards() -> void:
 	var keys: Array = REWARDS.keys()
 	keys.shuffle()
 	reward_keys.clear()
-	for k: String in keys.slice(0, 3):
+	for k: String in keys.slice(0, 4 if herbs >= 4 else 3):
 		reward_keys.append(k)
 	var root := VBoxContainer.new()
 	root.set_anchors_preset(Control.PRESET_CENTER)
@@ -924,7 +974,7 @@ func _bag_total() -> int:
 
 func _bag_change(kind: String, delta: int) -> void:
 	var v := int(chosen[kind]) + delta
-	if v < 0 or v > int(BAG[kind]) or (delta > 0 and _bag_total() >= BAG_SIZE):
+	if v < 0 or v > int(BAG[kind]) or (delta > 0 and _bag_total() >= bag_size):
 		return
 	chosen[kind] = v
 	_sound(0, 0.3, 1.2 if delta > 0 else 0.9)
@@ -934,8 +984,8 @@ func _bag_change(kind: String, delta: int) -> void:
 func _refresh_bag() -> void:
 	for k: String in chosen.keys():
 		(ui_bag_counts[k] as Label).text = "%d / %d" % [int(chosen[k]), int(BAG[k])]
-	ui_bag_total.text = "%d von %d gewählt" % [_bag_total(), BAG_SIZE]
-	ui_bag_total.add_theme_color_override("font_color", GOLD if _bag_total() == BAG_SIZE else Color("cfc7b6"))
+	ui_bag_total.text = "%d von %d gewählt" % [_bag_total(), bag_size]
+	ui_bag_total.add_theme_color_override("font_color", GOLD if _bag_total() == bag_size else Color("cfc7b6"))
 	_refresh_hud()
 
 
@@ -1303,6 +1353,15 @@ func _build_ui() -> void:
 	var sub := _label("Wähle Odins Würfel. Dann blicke in die Schale.", font_text, 24, Color("cfc7b6"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tv.add_child(sub)
+	ui_herbs = _label("", font_text, 18, Color("b9b2a3"))
+	ui_herbs.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ui_herbs.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ui_herbs.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ui_herbs.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ui_herbs.offset_right = -44
+	ui_herbs.offset_bottom = -44
+	ui_herbs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ui_herbs)
 	_build_bag_ui(layer)
 	# Aufforderung unten in der Mitte
 	ui_prompt = _label("", font_text, 24, BONE)
@@ -1454,7 +1513,7 @@ func _bowl_hover() -> bool:
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and (e.keycode == KEY_SPACE or e.keycode == KEY_ENTER):
 		_press()
-	elif e is InputEventKey and e.pressed and not e.echo and e.keycode >= KEY_1 and e.keycode <= KEY_3:
+	elif e is InputEventKey and e.pressed and not e.echo and e.keycode >= KEY_1 and e.keycode <= KEY_4:
 		_pick_reward(e.keycode - KEY_1)
 	elif e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_LEFT and e.pressed and state == S.HUB:
@@ -1499,7 +1558,12 @@ func _physics_process(delta: float) -> void:
 				if state == S.MARCH:
 					_open_arena()
 				else:
-					_banner("Die Stadt ist erreicht")
+					wins += 1
+					_save_progress()
+					if wins <= HERBS.size():
+						_banner("Sieg  ·  %s trocknet in Odins Höhle" % HERBS[wins - 1].name)
+					else:
+						_banner("Die Stadt ist erreicht")
 					_set_state(S.VICTORY)
 		S.FIGHT:
 			if _allies().is_empty():
@@ -1518,7 +1582,7 @@ func _process(delta: float) -> void:
 	_update_cells(delta)
 	hall.animate(t)
 	if state == S.HUB:
-		var over := _bowl_hover() and _bag_total() == BAG_SIZE
+		var over := _bowl_hover() and _bag_total() == bag_size
 		hall.hover_target = 1.0 if over else 0.0
 		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if over else Input.CURSOR_ARROW)
 	else:
@@ -1526,9 +1590,11 @@ func _process(delta: float) -> void:
 	if ui_prompt.visible:
 		ui_prompt.modulate.a = 0.65 + sin(t * 2.6) * 0.35
 	if auto and state == S.HUB:
+		while _bag_total() < bag_size:
+			chosen["d6"] = int(chosen["d6"]) + 1
 		_press()
 	elif auto and state == S.REWARD and ui_reward != null:
-		_pick_reward(randi() % 3)
+		_pick_reward(randi() % reward_keys.size())
 	elif auto and state == S.PLACE:
 		auto_t += delta
 		if auto_t > 2.5:
@@ -1553,6 +1619,8 @@ func _read_args() -> void:
 			wait_state = a.substr(13)
 		elif a.begins_with("--shot-skip="):
 			skip = int(a.substr(12))
+		elif a.begins_with("--wins="):
+			wins_override = int(a.substr(7))
 		elif a.begins_with("--speed="):
 			Engine.time_scale = float(a.substr(8))
 		elif a == "--auto":
@@ -1566,7 +1634,7 @@ func _read_args() -> void:
 			var want: int = S.keys().find(wait_state)
 			while state != want or int(state_count.get(want, 0)) <= skip:
 				await get_tree().process_frame
-			if wait_state == "PLACE":
+			if wait_state == "PLACE" or wait_state == "REWARD":
 				auto = false
 		await get_tree().create_timer(secs).timeout
 		await RenderingServer.frame_post_draw

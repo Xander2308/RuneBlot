@@ -28,6 +28,13 @@ var hover_target := 0.0
 
 const MINI := 0.52 # Größe der Miniaturwelt in der Schale
 var odin_cam := Transform3D()
+const BENCH_POS := Vector3(-0.72, 0.0, -0.55)
+const RACK_POS := Vector3(-0.66, 0.44, -0.95)
+const RACK_ROT := 0.5
+var chest: Node3D
+var rack: Node3D
+var bench_lamp: OmniLight3D
+var herb_nodes: Array[MeshInstance3D] = []
 var world: Node3D
 var candles: Array[OmniLight3D] = []
 var fire_light: OmniLight3D
@@ -46,6 +53,7 @@ func build() -> void:
 	_build_odin()
 	_build_miniature()
 	_build_lights()
+	_build_stations()
 	_build_embers()
 	# Kamera: vor dem Altar, leicht erhöht, Odin angeschnitten rechts im Bild
 	var eye := _w(Vector3(0.12, 0.68, 1.25))
@@ -82,6 +90,70 @@ func _fix_materials(n: Node) -> void:
 		mi.material_override = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		mi.layers = 2
+
+
+func _build_stations() -> void:
+	## Odins Werkbank mit der Würfeltruhe und der Kräuterständer: die Orte, an denen er sich vorbereitet
+	_place("res://assets/models/hub/tisch.glb", BENCH_POS, 0.5, 0.33)
+	chest = _place("res://assets/models/hub/truhe.glb", BENCH_POS + Vector3(0.02, 0.33, 0.0), 0.75, 0.17)
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color("ffb066")
+	lamp.light_energy = 9.0
+	lamp.light_volumetric_fog_energy = 0.3
+	lamp.omni_range = 1.5 * M
+	lamp.omni_attenuation = 0.7
+	lamp.light_cull_mask = 2
+	lamp.position = BENCH_POS + Vector3(0.12, 0.5, 0.3)
+	world.add_child(lamp)
+	bench_lamp = lamp
+	rack = _place("res://assets/models/hub/staender.glb", RACK_POS, RACK_ROT, 0.62)
+	var rl := OmniLight3D.new()
+	rl.light_color = Color("ffc78a")
+	rl.light_energy = 8.0
+	rl.light_volumetric_fog_energy = 0.2
+	rl.omni_range = 1.3 * M
+	rl.omni_attenuation = 0.7
+	rl.light_cull_mask = 2
+	rl.position = RACK_POS + Vector3(0.15, 0.3, 0.35).rotated(Vector3.UP, RACK_ROT)
+	world.add_child(rl)
+
+
+func set_herbs(names: Array) -> void:
+	## Hängt die getrockneten Kräuter an den Ständer (flache, ausgeschnittene Bündel)
+	for h in herb_nodes:
+		h.queue_free()
+	herb_nodes.clear()
+	for i in names.size():
+		var tex: Texture2D = load("res://assets/hub/%s.png" % names[i])
+		var q := QuadMesh.new()
+		var hgt := 0.2
+		q.size = Vector2(hgt * tex.get_width() / tex.get_height(), hgt)
+		var mi := MeshInstance3D.new()
+		mi.mesh = q
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = tex
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.4
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.roughness = 1.0
+		mi.material_override = m
+		mi.layers = 2
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# obere Stange des Ständers, von links nach rechts
+		var x := -0.3 + 0.2 * i
+		var off := Vector3(x, 0.4, 0.03).rotated(Vector3.UP, RACK_ROT)
+		mi.position = RACK_POS + off
+		mi.rotation.y = RACK_ROT + (0.12 if i % 2 == 0 else -0.1)
+		world.add_child(mi)
+		herb_nodes.append(mi)
+
+
+func chest_center() -> Vector3:
+	return _w(BENCH_POS + Vector3(0.02, 0.42, 0.0))
+
+
+func rack_center() -> Vector3:
+	return _w(RACK_POS + Vector3(0, 0.3, 0))
 
 
 func _build_bowl_collision() -> void:
