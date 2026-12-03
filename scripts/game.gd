@@ -63,6 +63,7 @@ var wins := 0
 var herbs := 0 # Anzahl getrockneter Kräuter
 var ui_herbs: Label
 var ui_sub: Label
+var ui_go: Button
 var season_i := 0
 var amb_tint := Color(1, 1, 1)
 var snow: CPUParticles3D
@@ -474,14 +475,16 @@ func _set_state(s: int) -> void:
 		print("STATE ", S.keys()[s], " wave=", wave_i, " allies=", _allies().size(), " foes=", _foes().size(), " t=", snappedf(t, 0.1))
 	ui_title.visible = s == S.HUB
 	ui_herbs.visible = s == S.HUB
+	ui_go.visible = s in [S.PLACE, S.VICTORY, S.DEFEAT]
+	ui_go.text = "ODIN WÜRFELT" if s == S.PLACE else "ZURÜCK ZUR HÖHLE"
 	ui_bag.visible = s == S.HUB
 	ui_hud.visible = s != S.HUB and s != S.DIVE
 	ui_prompt.visible = s in [S.HUB, S.PLACE, S.VICTORY, S.DEFEAT]
 	match s:
 		S.PLACE:
-			ui_prompt.text = "Stelle deine Krieger auf   ·   LEERTASTE: Odin würfelt"
+			ui_prompt.text = "Stelle deine Krieger auf, dann lass Odin würfeln"
 		S.VICTORY, S.DEFEAT:
-			ui_prompt.text = "LEERTASTE   ·   Zurück in Odins Höhle"
+			ui_prompt.text = ""
 	_show_tags(s == S.PLACE)
 	_refresh_hud()
 	if s in [S.VICTORY, S.DEFEAT] and quit_at_end:
@@ -1414,6 +1417,28 @@ func _build_ui() -> void:
 	ui_prompt.offset_bottom = -44
 	ui_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(ui_prompt)
+	# Knopf für Maus und Finger: würfeln bzw. zurück in die Höhle
+	ui_go = Button.new()
+	ui_go.focus_mode = Control.FOCUS_NONE
+	ui_go.custom_minimum_size = Vector2(300, 64)
+	ui_go.add_theme_font_override("font", font_title)
+	ui_go.add_theme_font_size_override("font_size", 24)
+	ui_go.add_theme_color_override("font_color", BONE)
+	ui_go.add_theme_color_override("font_hover_color", GOLD)
+	ui_go.add_theme_color_override("font_pressed_color", GOLD)
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := _glass()
+		sb.bg_color = Color(0.05, 0.05, 0.06, 0.86)
+		sb.border_color = GOLD if st != "normal" else Color(0.94, 0.77, 0.42, 0.55)
+		sb.set_border_width_all(2)
+		ui_go.add_theme_stylebox_override(st, sb)
+	ui_go.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	ui_go.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ui_go.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	ui_go.offset_bottom = -84
+	ui_go.visible = false
+	ui_go.pressed.connect(_press)
+	layer.add_child(ui_go)
 	# Kopfzeile in der Welt
 	var hud := Control.new()
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
