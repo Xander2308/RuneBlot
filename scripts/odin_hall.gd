@@ -1,47 +1,87 @@
 class_name OdinHall
 extends Node3D
-## Odin vor der Opferschale (Hlautbolli). In der Schale liegt die Welt.
+## Odins Höhle: Seher am Altar, die Welt liegt in der Schale.
+## Modelle aus Meshy (assets/models), vereinheitlicht durch tools/normalize_model.py.
+## Maßstab: 1 Meter in der Höhle = M Welteinheiten der Kampfwelt.
 
-const BOWL_R := 18.0 # Innenradius am Wasser
+const BOWL_R := 18.0 # Innenradius am Wasser (Kollision, passt zur Altar-Schale)
 const RIM_Y := 2.6
+const M := 48.7
+const ALTAR_SCALE := 0.59
+const RIM_LOCAL := Vector3(-0.033, 0.5, 0.023) # Schalenrand-Mitte im Altar-Modell
 
-var arm_pivot: Node3D
 var hand: Node3D
-var raven_head: Node3D
-var fog_mat: ShaderMaterial
+var hand_rest := Transform3D()
+var odin: Node3D
 var odin_cam := Transform3D()
+var world: Node3D
+var candles: Array[OmniLight3D] = []
+var fire_light: OmniLight3D
 
 
 func build() -> void:
-	_build_bowl()
-	_build_floor()
-	_build_odin()
-	_build_fog()
-	_build_torches()
-	var eye := Vector3(0.0, 27.0, 50.0)
-	odin_cam = Transform3D(Basis.looking_at(Vector3(0.0, 5.0, -10.0) - eye, Vector3.UP), eye)
+	_build_bowl_collision()
+	world = Node3D.new()
+	world.name = "OdinWorld"
+	world.scale = Vector3.ONE * M
+	# Altar so setzen, dass der Schalenrand genau auf dem Rand der Kampfwelt liegt
+	var rim_world := RIM_LOCAL * ALTAR_SCALE * M
+	world.position = Vector3(0, RIM_Y, 0) - rim_world
+	add_child(world)
+	_place("res://assets/models/altar_cut.glb", Vector3.ZERO, 0.0, ALTAR_SCALE)
+	_place("res://assets/models/cave.glb", Vector3(0.1, -0.02, -2.7), 0.0, 1.45)
+	odin = _place("res://assets/models/odin2.glb", Vector3(0.88, -0.42, 0.02), -PI / 2, 1.0)
+	_build_hand()
+	_build_lights()
+	_build_embers()
+	# Kamera: vor dem Altar, leicht erhöht, Odin angeschnitten rechts im Bild
+	var eye := _w(Vector3(-1.0, 1.3, 2.0))
+	var look := _w(Vector3(0.22, 0.5, -0.35))
+	odin_cam = Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
 
 
-func _mat(c: String, _rough := 0.9, _metal := 0.0) -> Material:
-	return Flat.mat(Color(c))
+func _w(local: Vector3) -> Vector3:
+	return world.position + local * M
 
 
-func _build_bowl() -> void:
-	# Profil (Radius, Höhe), gedreht um die Y-Achse
+func _place(path: String, pos: Vector3, rot_y: float, scl: float) -> Node3D:
+	var scene: PackedScene = load(path)
+	var n := scene.instantiate() as Node3D
+	n.position = pos
+	n.rotation.y = rot_y
+	n.scale = Vector3.ONE * scl
+	world.add_child(n)
+	_fix_materials(n)
+	return n
+
+
+func _fix_materials(n: Node) -> void:
+	# Vertex-Farben als Grundfarbe, matt, Facetten bleiben flach
+	for c in n.get_children():
+		_fix_materials(c)
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.vertex_color_is_srgb = true
+		m.roughness = 0.92
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.layers = 2
+
+
+func _build_bowl_collision() -> void:
+	# Unsichtbare Schale für die Würfelphysik (sichtbar ist das Altar-Modell)
 	var prof := [
 		Vector2(0.0, -1.8), Vector2(16.4, -1.8), Vector2(17.6, -0.6), Vector2(BOWL_R, 1.2),
-		Vector2(18.25, RIM_Y), Vector2(19.3, RIM_Y + 0.25), Vector2(20.0, RIM_Y), Vector2(20.2, 1.4),
-		Vector2(19.4, -0.8), Vector2(17.2, -2.6), Vector2(12.0, -3.6), Vector2(10.0, -5.5),
-		Vector2(11.5, -8.0), Vector2(0.0, -8.0),
+		Vector2(18.6, RIM_Y), Vector2(19.6, RIM_Y + 0.3), Vector2(20.5, RIM_Y),
 	]
-	var seg := 40
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var seg := 48
+	var faces := PackedVector3Array()
 	for i in seg:
 		var a0 := TAU * i / seg
 		var a1 := TAU * (i + 1) / seg
-		var shade := 0.94 + 0.06 * sin(i * 1.7)
-		var stone := Color("8f9a9f") * shade
 		for j in prof.size() - 1:
 			var p0: Vector2 = prof[j]
 			var p1: Vector2 = prof[j + 1]
@@ -49,235 +89,176 @@ func _build_bowl() -> void:
 				Vector3(cos(a0) * p0.x, p0.y, sin(a0) * p0.x), Vector3(cos(a1) * p0.x, p0.y, sin(a1) * p0.x),
 				Vector3(cos(a1) * p1.x, p1.y, sin(a1) * p1.x), Vector3(cos(a0) * p1.x, p1.y, sin(a0) * p1.x),
 			]
-			var c := stone
 			for k in [0, 1, 2, 0, 2, 3]:
-				st.set_color(c)
-				st.add_vertex(v[k])
-	st.generate_normals()
-	var mesh := st.commit()
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = Flat.vmat()
-	add_child(mi)
+				faces.append(v[k])
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	shape.backface_collision = true
 	var body := StaticBody3D.new()
 	var pm := PhysicsMaterial.new()
 	pm.friction = 0.6
 	pm.bounce = 0.35
 	body.physics_material_override = pm
 	var cs := CollisionShape3D.new()
-	cs.shape = mesh.create_trimesh_shape()
+	cs.shape = shape
 	body.add_child(cs)
 	add_child(body)
-	# Eingelegte Goldrunen auf dem Rand
-	var gold := Flat.mat(Color("f0c46a"), 0.7)
-	var strokes := [[0, -1, 0, 1], [0, -0.4, 0.5, -1], [-0.4, -1, 0.4, 1], [0.4, -1, -0.4, 1], [0, -1, 0, 1], [0, 0, 0.5, 0.6]]
-	for i in 48:
-		var a := TAU * i / 48.0
-		var center := Vector3(cos(a) * 19.25, RIM_Y + 0.27, sin(a) * 19.25)
-		var n := 1 + (i * 7) % 3
-		for k in n:
-			var s: Array = strokes[(i + k) % strokes.size()]
-			var b := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			var p1 := Vector2(s[0], s[1]) * 0.32
-			var p2 := Vector2(s[2], s[3]) * 0.32
-			bm.size = Vector3(0.07, 0.03, p1.distance_to(p2))
-			b.mesh = bm
-			b.material_override = gold
-			add_child(b)
-			var mid := (p1 + p2) * 0.5
-			var tangent := Vector3(-sin(a), 0, cos(a))
-			var radial := Vector3(cos(a), 0, sin(a))
-			b.position = center + tangent * mid.x + radial * mid.y
-			var dir := (tangent * (p2.x - p1.x) + radial * (p2.y - p1.y)).normalized()
-			b.basis = Basis.looking_at(dir, Vector3.UP)
 
 
-func _build_floor() -> void:
-	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(260, 260)
-	mi.mesh = pm
-	mi.material_override = _mat("141d30")
-	mi.position.y = -8.0
-	add_child(mi)
-
-
-func _part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot := Vector3.ZERO, scl := Vector3.ONE) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation = rot
-	mi.scale = scl
-	parent.add_child(mi)
-	return mi
-
-
-func _cyl(top: float, bottom: float, h: float, seg := 7) -> CylinderMesh:
-	var c := CylinderMesh.new()
-	c.top_radius = top
-	c.bottom_radius = bottom
-	c.height = h
-	c.radial_segments = seg
-	c.rings = 2
-	return c
-
-
-func _sph(r: float, seg := 7) -> SphereMesh:
-	var s := SphereMesh.new()
-	s.radius = r
-	s.height = r * 2.0
-	s.radial_segments = seg
-	s.rings = seg / 2
-	return s
-
-
-func _build_odin() -> void:
-	# Odin bleibt im Dunkeln: eine riesige Silhouette hinter der Schale,
-	# ein glimmendes Auge, Hugin auf der Schulter. Man erahnt ihn nur.
-	var odin := Node3D.new()
-	odin.name = "Odin"
-	odin.position = Vector3(0, -14.0, -36.0)
-	odin.rotation.y = PI
-	odin.scale = Vector3.ONE * 1.55
-	add_child(odin)
-	var dark := Flat.mat(Color("0c1019"))
-	var dark2 := Flat.mat(Color("121826"))
-	var black := Flat.mat(Color("07090e"))
-	# Mantel, Schultern, Hutkrempe und Krone: nur Umrisse
-	_part(odin, _cyl(2.6, 6.2, 12.0, 6), dark, Vector3(0, 11.0, 2.2))
-	_part(odin, _sph(3.2, 6), dark, Vector3(0, 16.2, 2.0), Vector3.ZERO, Vector3(1.35, 0.7, 1.0))
-	_part(odin, _sph(1.4, 6), dark2, Vector3(0, 18.7, 1.6))
-	_part(odin, _cyl(1.3, 0.1, 3.6, 5), dark2, Vector3(0, 16.5, 0.6), Vector3(-0.35, 0, 0))
-	_part(odin, _cyl(3.9, 3.9, 0.2, 7), black, Vector3(0, 19.8, 1.6), Vector3(-0.18, 0, 0))
-	_part(odin, _cyl(0.4, 1.55, 2.8, 6), black, Vector3(0, 21.2, 1.8), Vector3(-0.22, 0, 0.14))
-	# Das eine Auge, unter der Krempe
-	var eye := _part(odin, _sph(0.2, 6), Flat.mat(Color("ffd98a"), 1.0), Vector3(0.45, 18.85, 0.3))
-	eye.name = "Eye"
-	var glow := OmniLight3D.new()
-	glow.light_color = Color("ffcf73")
-	glow.light_energy = 0.6
-	glow.omni_range = 4.0
-	glow.position = Vector3(0.45, 18.85, -0.2)
-	odin.add_child(glow)
-	# Gungnir als dunkle Linie
-	var spear := Node3D.new()
-	spear.position = Vector3(-5.6, 0, 0.6)
-	spear.rotation = Vector3(-0.06, 0, 0.12)
-	odin.add_child(spear)
-	_part(spear, _cyl(0.14, 0.18, 28.0, 4), black, Vector3(0, 14.0, 0))
-	_part(spear, _cyl(0.0, 0.42, 2.6, 4), Flat.mat(Color("3a4458")), Vector3(0, 29.3, 0))
-	# Wurfarm: kommt beim Werfen aus dem Dunkel über die Schale
-	arm_pivot = Node3D.new()
-	arm_pivot.position = Vector3(3.8, 16.2, 1.6)
-	odin.add_child(arm_pivot)
-	_part(arm_pivot, CapsuleMesh.new(), dark, Vector3(0.3, -2.4, -0.6), Vector3(0.3, 0, -0.15), Vector3(1.2, 2.6, 1.2))
+func _build_hand() -> void:
+	# Die Hand des Sehers, kommt beim Wurf über die Schale
 	hand = Node3D.new()
-	hand.position = Vector3(0.8, -4.9, -1.9)
-	arm_pivot.add_child(hand)
-	_part(hand, _sph(0.95, 6), dark2, Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 0.8, 1.25))
-	_part(hand, _cyl(0.55, 0.55, 0.18, 8), Flat.mat(Color("e2b65a"), 0.6), Vector3(0.2, 0.15, 0.0), Vector3(0, 0, 1.2))
-	arm_pivot.rotation = Vector3(0.1, 0, 0)
-	# Hugin auf der Schulter
-	var raven := _raven(odin, black)
-	raven.position = Vector3(-3.2, 18.4, 2.0)
-	raven.rotation.y = 0.5
-	raven_head = raven.get_node("Head")
+	hand.name = "Hand"
+	world.add_child(hand)
+	var model: PackedScene = load("res://assets/models/hand.glb")
+	var h := model.instantiate() as Node3D
+	h.rotation = Vector3(0, PI, -0.4)
+	h.scale = Vector3.ONE * 0.9
+	hand.add_child(h)
+	h.visible = false # Odins eigene Hände sind im Modell; Wurf-Animation folgt per Rig
+	_fix_materials(h)
+	hand_rest = Transform3D(Basis.from_euler(Vector3(0, -0.3, 0)), Vector3(1.6, 0.9, 0.9))
+	hand.transform = hand_rest
 
 
-func _raven(parent: Node3D, m: Material) -> Node3D:
-	var raven := Node3D.new()
-	parent.add_child(raven)
-	_part(raven, _sph(0.75, 6), m, Vector3.ZERO, Vector3(0.4, 0, 0), Vector3(0.8, 0.8, 1.35))
-	_part(raven, _cyl(0.05, 0.42, 1.4, 4), m, Vector3(0, -0.2, 1.3), Vector3(PI / 2 - 0.4, 0, 0), Vector3(1.0, 1.0, 0.3))
-	var head := Node3D.new()
-	head.name = "Head"
-	head.position = Vector3(0, 0.75, -0.75)
-	raven.add_child(head)
-	_part(head, _sph(0.42, 6), m, Vector3.ZERO)
-	_part(head, _cyl(0.0, 0.17, 0.7, 4), m, Vector3(0, -0.05, -0.55), Vector3(-PI / 2, 0, 0))
-	for side in [-1, 1]:
-		var wing := _part(raven, _cyl(0.0, 0.6, 2.2, 3), m, Vector3(side * 0.7, 0.1, 0.2), Vector3(0, 0, side * 1.35), Vector3(1.0, 1.0, 0.25))
-		wing.name = "WingL" if side < 0 else "WingR"
-	return raven
+func _build_lights() -> void:
+	# Lichtstrahl durch den Höhleneingang
+	var beam := SpotLight3D.new()
+	beam.light_color = Color("a9c8ff")
+	beam.light_energy = 30.0
+	beam.light_volumetric_fog_energy = 9.0
+	beam.spot_range = 9.0 * M
+	beam.spot_angle = 9.0
+	beam.spot_attenuation = 0.6
+	beam.shadow_enabled = false
+	world.add_child(beam)
+	beam.position = Vector3(-0.6, 4.2, -4.2)
+	beam.look_at(world.to_global(Vector3(0.05, 0.0, 0.1)) , Vector3.UP)
+	# Kerzen am Altar
+	for p in [Vector3(-0.45, 0.42, 0.35), Vector3(0.5, 0.42, -0.35), Vector3(-0.3, 0.42, -0.5)]:
+		var l := OmniLight3D.new()
+		l.light_color = Color("ffae5a")
+		l.light_energy = 4.0
+		l.omni_range = 2.4 * M
+		l.omni_attenuation = 1.4
+		l.shadow_enabled = false
+		l.light_volumetric_fog_energy = 0.3
+		l.position = p
+		world.add_child(l)
+		candles.append(l)
+		var flame := MeshInstance3D.new()
+		var fm := SphereMesh.new()
+		fm.radius = 0.006
+		fm.height = 0.022
+		fm.radial_segments = 6
+		fm.rings = 3
+		flame.mesh = fm
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color("ffd27a")
+		mat.emission_enabled = true
+		mat.emission = Color("ffb347")
+		mat.emission_energy_multiplier = 6.0
+		flame.material_override = mat
+		flame.position = p
+		world.add_child(flame)
+	# Warmes Seitenlicht auf Odin (Kerzenschein von unten)
+	var rim := OmniLight3D.new()
+	rim.light_color = Color("ff9c50")
+	rim.light_energy = 3.0
+	rim.light_volumetric_fog_energy = 0.0
+	rim.omni_range = 1.8 * M
+	rim.position = Vector3(0.45, 0.55, 0.35)
+	world.add_child(rim)
+	# Kaltes Streulicht an den Höhlenwänden
+	var cold := OmniLight3D.new()
+	cold.light_color = Color("6f8fc8")
+	cold.light_energy = 1.2
+	cold.light_volumetric_fog_energy = 0.0
+	cold.omni_range = 5.0 * M
+	cold.position = Vector3(-0.3, 2.6, -3.2)
+	world.add_child(cold)
+	# Glut der Feuerstelle im Hintergrund
+	fire_light = OmniLight3D.new()
+	fire_light.light_color = Color("ff7a2e")
+	fire_light.light_energy = 4.0
+	fire_light.omni_range = 3.0 * M
+	fire_light.position = Vector3(0.9, 0.25, -2.0)
+	world.add_child(fire_light)
 
 
-func _build_fog() -> void:
-	var noise := FastNoiseLite.new()
-	noise.frequency = 0.012
-	noise.fractal_octaves = 4
-	var tex := NoiseTexture2D.new()
-	tex.width = 256
-	tex.height = 256
-	tex.seamless = true
-	tex.noise = noise
-	var sh := Shader.new()
-	sh.code = """
-shader_type spatial;
-render_mode unshaded, depth_draw_never, cull_disabled, blend_mix;
-uniform sampler2D n : repeat_enable, filter_linear;
-uniform vec4 col : source_color = vec4(0.36, 0.45, 0.6, 1.0);
-uniform float strength = 0.75;
-uniform float inner = 21.0;
-varying vec3 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	float a = texture(n, wp.xz * 0.012 + vec2(TIME * 0.006, TIME * 0.004)).r;
-	a *= texture(n, wp.xz * 0.025 - vec2(TIME * 0.009, 0.0)).r * 1.6;
-	float r = length(wp.xz);
-	a *= smoothstep(inner, inner + 6.0, r) * (1.0 - smoothstep(70.0, 110.0, r));
-	ALBEDO = col.rgb;
-	ALPHA = clamp(a * strength, 0.0, 0.92);
-}
-"""
-	fog_mat = ShaderMaterial.new()
-	fog_mat.shader = sh
-	fog_mat.set_shader_parameter("n", tex)
-	# Mehrere Nebelschichten in verschiedenen Höhen
-	for y in [-6.5, -3.5, -0.5, 2.2]:
-		var mi := MeshInstance3D.new()
-		var pm := PlaneMesh.new()
-		pm.size = Vector2(240, 240)
-		mi.mesh = pm
-		mi.material_override = fog_mat
-		mi.position = Vector3(y * 3.0, y, y * -2.0)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
+func _build_embers() -> void:
+	var p := GPUParticles3D.new()
+	p.amount = 120
+	p.lifetime = 4.0
+	p.position = Vector3(0.9, 0.15, -2.0)
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 25.0
+	pm.initial_velocity_min = 0.15 * M * 0.1
+	pm.initial_velocity_max = 0.4 * M * 0.1
+	pm.gravity = Vector3(0, 0.05, 0) * M
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.25 * M * 0.02
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 2.0
+	p.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(0.006, 0.006) * M
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_color = Color("ffb04a")
+	mat.emission_enabled = true
+	mat.emission = Color("ff8a2a")
+	mat.emission_energy_multiplier = 8.0
+	q.material = mat
+	p.draw_pass_1 = q
+	p.visibility_aabb = AABB(Vector3(-2, -1, -2) * M * 0.02, Vector3(4, 8, 4) * M * 0.02)
+	world.add_child(p)
 
 
-func _build_torches() -> void:
-	# Munin kreist im Dunkel über der Schale
-	var pivot := Node3D.new()
-	pivot.name = "RavenOrbit"
-	pivot.position = Vector3(0, 16.0, -6.0)
-	add_child(pivot)
-	var r := _raven(pivot, Flat.mat(Color("07090e")))
-	r.position = Vector3(24.0, 0, 0)
-	r.rotation = Vector3(0, PI, -0.35)
-	r.scale = Vector3.ONE * 1.3
+func setup_environment(env: Environment) -> void:
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("05070b")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("4a5a7a")
+	env.ambient_light_energy = 0.4
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.1
+	env.ssao_enabled = true
+	env.ssao_radius = 2.0
+	env.ssao_intensity = 2.5
+	env.glow_enabled = true
+	env.glow_intensity = 0.8
+	env.glow_bloom = 0.15
+	env.glow_hdr_threshold = 1.2
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.0014
+	env.volumetric_fog_albedo = Color("8ea4c8")
+	env.volumetric_fog_emission = Color("0a0e16")
+	env.volumetric_fog_length = 260.0
+	env.volumetric_fog_anisotropy = 0.55
+	env.fog_enabled = false
 
 
 func animate(t: float) -> void:
-	raven_head.rotation.y = sin(t * 0.8) * 0.5 + (0.6 if fmod(t, 7.0) > 6.3 else 0.0)
-	var orbit := get_node("RavenOrbit") as Node3D
-	orbit.rotation.y = t * 0.12
-	orbit.position.y = 16.0 + sin(t * 0.5) * 1.5
-	var flap := sin(t * 5.0) * 0.35
-	var bird := orbit.get_child(0)
-	bird.get_node("WingL").rotation.z = -1.35 + flap
-	bird.get_node("WingR").rotation.z = 1.35 - flap
-	var eye := get_node("Odin/Eye") as Node3D
-	eye.scale = Vector3.ONE * (0.0 if fmod(t, 6.0) > 5.85 else 1.0)
+	for i in candles.size():
+		candles[i].light_energy = 4.0 + sin(t * 9.0 + i * 1.7) * 0.25 + sin(t * 23.0 + i) * 0.12
+	fire_light.light_energy = 4.0 + sin(t * 7.0) * 0.6 + sin(t * 17.0) * 0.3
+	if odin:
+		odin.position.y = -0.42 + sin(t * 1.1) * 0.003
 
 
 func throw_motion() -> Tween:
+	# Hand fährt über die Schale, holt aus und öffnet sich
+	var over := Transform3D(Basis.from_euler(Vector3(0.2, -0.6, 0.0)), Vector3(0.28, 0.62, 0.12))
 	var tw := create_tween()
-	tw.tween_property(arm_pivot, "rotation:x", -0.85, 0.38).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(arm_pivot, "rotation:x", 1.35, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tw.tween_property(hand, "transform", over, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(hand, "rotation:x", 0.9, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 	return tw
 
 
 func rest_motion() -> void:
 	var tw := create_tween()
-	tw.tween_property(arm_pivot, "rotation:x", 0.25, 0.8).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(hand, "transform", hand_rest, 0.9).set_trans(Tween.TRANS_SINE)

@@ -62,6 +62,8 @@ func _ready() -> void:
 	hall = OdinHall.new()
 	add_child(hall)
 	hall.build()
+	hall.setup_environment(env)
+	_setup_shot()
 	_build_camera()
 	_build_sound()
 	_build_ui()
@@ -100,11 +102,13 @@ func _build_environment() -> void:
 	sun.shadow_blur = 1.4
 	sun.directional_shadow_max_distance = 90.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.light_cull_mask = 1
 	sun.rotation_degrees = Vector3(-62, -30, 0)
 	add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.light_color = Color("9fb6d6")
 	fill.light_energy = 0.25
+	fill.light_cull_mask = 1
 	fill.rotation_degrees = Vector3(-30, 140, 0)
 	add_child(fill)
 
@@ -637,7 +641,9 @@ func _process(delta: float) -> void:
 	_update_camera(minf(1.0, delta * 6.0))
 	hall.animate(t)
 	# In Odins Welt dichter Nebel, auf der Karte klare Sicht
-	env.fog_density = lerpf(0.0045, 0.0004, smoothstep(0.0, 1.0, view))
+	var wv := smoothstep(0.0, 1.0, view)
+	env.volumetric_fog_density = lerpf(0.0014, 0.0, wv)
+	env.ambient_light_energy = lerpf(0.4, 0.6, wv)
 	rune_flash = maxf(0.0, rune_flash - delta * 0.8)
 	rune_mat.albedo_color = Color("3fa9f5").lerp(Color("f0c46a"), rune_flash)
 	rune_light.light_energy = 0.6 + sin(t * 2.0) * 0.1 + rune_flash * 3.0
@@ -652,3 +658,28 @@ func _process(delta: float) -> void:
 			w.rotation.y = w.get_meta("face") + sin(t * 0.7 + ph) * 0.08
 	for l in labels:
 		l.position.y += sin(t * 2.0 + l.get_instance_id()) * 0.0008
+
+
+# ---------------------------------------------------------------- Screenshots für Tests
+# Aufruf: godot -- --shot=/pfad/bild.png --shot-time=6 [--shot-view=1]
+func _setup_shot() -> void:
+	var path := ""
+	var secs := 6.0
+	var v := -1.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shot="):
+			path = a.substr(7)
+		elif a.begins_with("--shot-time="):
+			secs = float(a.substr(12))
+		elif a.begins_with("--shot-view="):
+			v = float(a.substr(12))
+	if path == "":
+		return
+	if v >= 0.0:
+		await get_tree().create_timer(0.1).timeout
+		throwing = true
+		view = v
+	await get_tree().create_timer(secs).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	get_tree().quit()
