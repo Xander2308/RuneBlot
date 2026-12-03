@@ -308,6 +308,11 @@ func _separate(delta: float, units: Array[Unit]) -> void:
 func take_hit(dmg: int, from: Vector3, force := 1.0) -> void:
 	if not alive:
 		return
+	# Wer die Stellung hält, steckt weniger ein; wer flieht, mehr
+	if hold_t > 0.0 and dmg < 900:
+		dmg = int(ceil(dmg * 0.7))
+	if flee_t > 0.0:
+		dmg = int(ceil(dmg * 1.5))
 	# Ein Schild (Rune) fängt Schaden zuerst ab
 	var absorbed := mini(shield, dmg)
 	shield -= absorbed

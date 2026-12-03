@@ -8,12 +8,12 @@ enum S { HUB, DIVE, MARCH, VICTORY, DEFEAT }
 
 # Würfelarten: Form (Die.KINDS), Name, Wirkung, Farbe
 const DICE := {
-	"banner": {"shape": "d6", "name": "Banner", "text": "So viele Krieger, wie er zeigt, eilen dorthin und halten die Stellung", "color": Color("f0c46a")},
-	"hammer": {"shape": "d6", "name": "Hammer", "text": "Druckwelle stößt alles fort. Wasser tötet.", "color": Color("c4ccd6")},
+	"banner": {"shape": "d6", "name": "Banner", "text": "Alle sammeln sich dort und halten die Stellung. Dabei stecken sie weniger ein.", "color": Color("f0c46a")},
+	"hammer": {"shape": "d6", "name": "Hammer", "text": "Druckwelle schleudert Feinde fort. Wasser tötet.", "color": Color("c4ccd6")},
 	"kraft": {"shape": "d8", "name": "Kraftrune", "text": "Kreis: wer darin steht, schlägt härter", "color": Color("e0685a")},
 	"schild": {"shape": "d8", "name": "Schildrune", "text": "Kreis: wer ihn betritt, erhält einen Schild", "color": Color("5fd0c4")},
 	"fluch": {"shape": "bone", "name": "Fluchknochen", "text": "Kreis: Feinde verlieren Leben. Leichen nähren ihn.", "color": Color("efe6d2")},
-	"furcht": {"shape": "d4", "name": "Furchtstein", "text": "Feinde im Umkreis fliehen", "color": Color("a493ea")},
+	"furcht": {"shape": "d4", "name": "Furchtstein", "text": "Feinde im Umkreis fliehen und sind dabei verwundbar", "color": Color("a493ea")},
 	"sog": {"shape": "lode", "name": "Sogstein", "text": "Zieht alle Würfel in der Nähe zu sich", "color": Color("6b7cff")},
 }
 const DICE_ORDER := ["banner", "hammer", "kraft", "schild", "fluch", "furcht", "sog"]
@@ -60,6 +60,14 @@ const ENCOUNTERS := [
 	{"id": "gate", "s": 29.2, "trigger": 26.4, "title": "Das Tor der Sachsen"},
 ]
 const ZONE_R := 1.3
+const BRIEFS := {
+	"start": ["So wirft Odin", "Tippe unten auf einen Würfel: die Zeit steht still.", "Tippe dann auf die Stelle, an der er fallen soll."],
+	"ambush": ["Hinterhalt im Wald", "Sachsen brechen von beiden Seiten aus dem Wald. Eine zweite Schar folgt von hinten.", "Das Banner sammelt deine Leute. Kraft und Schild wirken dort, wo sie stehen."],
+	"wall": ["Schildwall auf der Brücke", "Sachsen sperren die Brücke. Dort kämpfen nur zwei nebeneinander.", "Der Hammer schleudert Feinde ins Wasser. Wasser tötet."],
+	"landing": ["Landung am Ufer", "Ein Boot bringt immer wieder zwei Sachsen an Land.", "Triff das Boot mit irgendeinem Würfel, dann ist Schluss."],
+	"runner": ["Der Bote", "Ein Bote rennt zum Dorf. Kommt er an, warten am Tor drei Sachsen mehr.", "Hammer, Fluch oder Furcht halten ihn auf. Wirf ihm vor die Füße."],
+	"gate": ["Das Tor der Sachsen", "Jarl Æthelred hält das Tor. Solange er lebt, strömt Verstärkung nach.", "Töte den Jarl. Was jetzt im Beutel ist, ist alles, was du hast."],
+}
 const TEAM_COLORS := [Color("f3ead2"), Color("d2362b")]
 const UNIT_NAMES := {"warrior": "Krieger", "spearman": "Speer", "archer": "Bogen", "mage": "Magier"}
 const DISC_SEGMENTS := {"warrior": 24, "spearman": 3, "archer": 4, "mage": 6}
@@ -134,9 +142,19 @@ var hand_tex: ImageTexture
 var zone_tex: ImageTexture
 var field_tex: ImageTexture
 var bar_shader: Shader
-var aiming := false
 var aim := Vector3.ZERO
 var blot_target: Unit
+var armed := false # ein Würfel ist gewählt, die Zeit steht fast still
+var pressing := false
+var briefing := false
+var touch := false
+var ui_s := 1.0 # größere Bedienelemente auf Geräten mit Berührung
+var ui_brief: Control
+var ui_brief_title: Label
+var ui_brief_a: Label
+var ui_brief_b: Label
+var ui_dim: ColorRect
+var ui_turn: Label
 var drop_cool := 0.0
 var hand: MeshInstance3D
 var hand_mat: StandardMaterial3D
@@ -158,6 +176,7 @@ var ui_pouch_total: Label
 var ui_roster: Control
 var ui_roster_list: VBoxContainer
 var ui_roster_total: Label
+var ui_start: Button
 var ui_prompt: Label
 var ui_hud: Control
 var ui_wave: Label
@@ -176,6 +195,7 @@ var auto := false
 var auto_t := 0.0
 var wins_override := -1
 var hold_aim := false
+var hold_brief := false
 var state_count := {}
 var verbose := false
 var quit_at_end := false
@@ -281,6 +301,18 @@ func _load_progress() -> void:
 	ui_info.text = info
 	_refresh_pouch()
 	_refresh_roster()
+	_scale_hub.call_deferred()
+
+
+func _scale_hub() -> void:
+	if not touch:
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ui_pouch.pivot_offset = Vector2(0, ui_pouch.size.y)
+	ui_pouch.scale = Vector2(1.22, 1.22)
+	ui_roster.pivot_offset = ui_roster.size
+	ui_roster.scale = Vector2(1.22, 1.22)
 
 
 func _save_progress() -> void:
@@ -329,7 +361,10 @@ func _set_state(s: int) -> void:
 	if verbose:
 		print("STATE ", S.keys()[s], " allies=", _allies().size(), " kills=", kills, " dice=", _pouch_total(), " t=", snappedf(t, 0.1))
 	if s != S.MARCH:
-		_aim_cancel()
+		briefing = false
+		if ui_brief:
+			ui_brief.visible = false
+		_disarm()
 	ui_title.visible = s == S.HUB
 	ui_pouch.visible = s == S.HUB
 	ui_roster.visible = s == S.HUB
@@ -350,16 +385,21 @@ func _refresh_hud() -> void:
 		elif party.size() != mini(party_size, roster.size()):
 			ui_prompt.text = "Wähle %d Krieger für den Raubzug" % mini(party_size, roster.size())
 		else:
-			ui_prompt.text = "Klicke auf die Schale"
+			ui_prompt.text = "Klicke auf die Schale oder auf Aufbruch"
+		if ui_start:
+			ui_start.disabled = not _ready_to_go()
+			ui_start.modulate.a = 1.0 if _ready_to_go() else 0.4
 		return
 	ui_count.text = "%d Krieger   ·   Blut %d / %d" % [_allies().size(), blood, blood_need]
 	if state == S.MARCH:
-		if blot_target != null and aiming:
-			ui_prompt.text = "BLÓT: %s opfern, drei Würfel kehren zurück" % blot_target.unit_name
+		if armed and sel_type == "blot":
+			ui_prompt.text = ("BLÓT: %s opfern. Drei Würfel kehren zurück." % blot_target.unit_name) if blot_target != null else "BLÓT: tippe auf einen deiner Krieger. Er stirbt, drei Würfel kehren zurück."
+		elif armed:
+			ui_prompt.text = "%s: %s  ·  Tippe auf das Ziel" % [DICE[sel_type].name, DICE[sel_type].text]
 		elif _pouch_total() == 0:
 			ui_prompt.text = "Der Beutel ist leer. Blut oder Blót bringen Würfel zurück."
 		else:
-			ui_prompt.text = "%s  ·  halten, zielen, loslassen" % DICE[sel_type].name
+			ui_prompt.text = "Tippe auf einen Würfel, um die Zeit anzuhalten" if kills < 12 and raids == 0 else ""
 
 
 func _press() -> void:
@@ -391,16 +431,19 @@ func _start_map() -> void:
 	cam_map = true
 	follow = _centroid(_allies())
 	dist = 100.0
-	dist_target = 50.0
+	dist_target = 42.0
 	_update_camera(1.0)
 	var out := create_tween()
 	out.tween_property(ui_fade, "color:a", 0.0, 0.9)
 	await get_tree().create_timer(0.6).timeout
 	ui_wave.text = "DER RAUBZUG BEGINNT"
 	ui_rule.text = "%s  ·  %s" % [SEASONS[season_i].name, SEASONS[season_i].rule]
-	_banner(String(SEASONS[season_i].name))
 	_sound(3, 0.8, 0.7)
 	_set_state(S.MARCH)
+	if raids == 0:
+		_brief("start")
+	else:
+		_banner(String(SEASONS[season_i].name))
 
 
 func _apply_season() -> void:
@@ -502,7 +545,7 @@ func _trigger(i: int) -> void:
 	enc_open = i
 	state_count["ENC%d" % i] = true
 	ui_wave.text = String(e.title).to_upper()
-	_banner(e.title)
+	_brief(e.id)
 	_sound(3, 0.9, 0.6)
 	shake = maxf(shake, 0.3)
 	if verbose:
@@ -739,10 +782,97 @@ func _return_dice(n: int) -> void:
 	_refresh_tray()
 
 
+func _time() -> void:
+	## Solange ein Würfel gewählt ist oder eine Begegnung angesagt wird, steht die Zeit fast still
+	Engine.time_scale = base_speed * (0.04 if (armed or briefing) and state == S.MARCH else 1.0)
+	if ui_dim:
+		ui_dim.visible = (armed or briefing) and state == S.MARCH
+
+
 func _select(type: String) -> void:
+	## Würfel wählen: die Zeit hält an, bis er geworfen ist. Noch einmal tippen legt ihn zurück.
+	if state != S.MARCH:
+		return
+	if briefing:
+		_brief_close()
+	if armed and type == sel_type:
+		_disarm()
+		return
+	if type != "blot" and int(pouch.get(type, 0)) <= 0:
+		return
 	sel_type = type
+	armed = true
+	pressing = false
+	aim = _ground(_focus_target())
+	if not touch:
+		aim = _aim_point(get_viewport().get_mouse_position())
+	hand_mat.albedo_color.a = 0.74 if type != "blot" else 0.0
+	var hy := Vector3(0.75, 0, 0.66).normalized()
+	hand.global_position = aim + Vector3(0, 3.0, 0) - hy * 9.0
+	reticle.visible = true
+	_sound(2, 0.4, 0.6)
+	_time()
 	_refresh_tray()
 	_refresh_hud()
+
+
+func _disarm() -> void:
+	armed = false
+	pressing = false
+	blot_target = null
+	if reticle:
+		reticle.visible = false
+	if hand_mat:
+		hand_mat.albedo_color.a = 0.0
+	_time()
+	if ui_tray:
+		_refresh_tray()
+		_refresh_hud()
+
+
+func _fire() -> void:
+	## Loslassen: der gewählte Würfel fällt, die Zeit läuft weiter
+	if not armed:
+		return
+	if sel_type == "blot":
+		var victim := blot_target
+		if victim == null or not victim.alive:
+			return
+		_disarm()
+		_blot(victim)
+		return
+	var at := aim
+	var type := sel_type
+	armed = false
+	pressing = false
+	reticle.visible = false
+	_time()
+	_throw(at, type)
+
+
+func _brief(key: String) -> void:
+	## Ansage vor einer Begegnung: die Zeit steht, bis der Spieler weitergeht oder einen Würfel wählt
+	var b: Array = BRIEFS[key]
+	ui_brief_title.text = String(b[0]).to_upper()
+	ui_brief_a.text = b[1]
+	ui_brief_b.text = b[2]
+	if auto and not hold_brief:
+		return
+	briefing = true
+	ui_brief.visible = true
+	ui_brief.modulate.a = 0.0
+	var tw := ui_brief.create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_property(ui_brief, "modulate:a", 1.0, 0.25)
+	_time()
+
+
+func _brief_close() -> void:
+	if not briefing:
+		return
+	briefing = false
+	ui_brief.visible = false
+	_time()
 
 
 func _build_reticle() -> void:
@@ -770,21 +900,24 @@ func _place_hand() -> void:
 	var back := Vector3(cam.global_basis.z.x, 0, cam.global_basis.z.z).normalized()
 	var want := aim + Vector3(0, 3.0, 0) + back * (3.0 / tan(-pitch)) - hy * 0.6
 	hand.global_position = hand.global_position.lerp(want, 0.5)
-	# Liegt das Ziel auf einem eigenen Krieger, wird der Wurf zum Opfer
-	blot_target = null
-	for u in _allies():
-		if Vector2(u.position.x - aim.x, u.position.z - aim.z).length() < 0.4:
-			blot_target = u
 	var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.008) * 0.06
 	reticle.global_position = aim + Vector3(0, 0.12, 0)
-	if blot_target != null:
-		reticle.global_position = blot_target.position + Vector3(0, 0.12, 0)
-		reticle.scale = Vector3(0.5 * pulse, 0.3, 0.5 * pulse)
+	blot_target = null
+	if sel_type == "blot":
+		# Das Opfer: der Ring springt auf den nächsten eigenen Krieger
+		var best := 1.1
+		for u in _allies():
+			var dd := Vector2(u.position.x - aim.x, u.position.z - aim.z).length()
+			if dd < best:
+				best = dd
+				blot_target = u
 		reticle_mat.albedo_color = Color(2.6, 0.25, 0.2)
+		if blot_target != null:
+			reticle.global_position = blot_target.position + Vector3(0, 0.12, 0)
+		reticle.scale = Vector3(0.5 * pulse, 0.3, 0.5 * pulse)
 	else:
 		reticle.scale = Vector3(pulse, 0.3, pulse)
 		reticle_mat.albedo_color = Color(2.2, 1.8, 0.9)
-	_refresh_hud()
 
 
 func _aim_point(screen: Vector2) -> Vector3:
@@ -797,64 +930,25 @@ func _aim_point(screen: Vector2) -> Vector3:
 
 
 func _can_drop() -> bool:
-	return state == S.MARCH and cam_map and drop_cool <= 0.0 and int(pouch.get(sel_type, 0)) > 0
+	return state == S.MARCH and cam_map
 
 
-func _aim_start(screen: Vector2) -> void:
-	## Gedrückt halten: Odins Hand schwebt über dem Land, die Zeit läuft langsam
-	if not _can_drop():
-		return
-	aiming = true
-	aim = _aim_point(screen)
-	Engine.time_scale = base_speed * 0.3
-	hand_mat.albedo_color.a = 0.74
-	var hy := Vector3(0.75, 0, 0.66).normalized()
-	hand.global_position = aim + Vector3(0, 3.0, 0) - hy * 9.0
-	reticle.visible = true
-	_sound(2, 0.4, 0.6)
-
-
-func _aim_release() -> void:
-	if not aiming:
-		return
-	aiming = false
-	Engine.time_scale = base_speed
-	reticle.visible = false
-	var victim := blot_target
-	blot_target = null
-	_throw(aim if victim == null else victim.position, victim)
-
-
-func _aim_cancel() -> void:
-	if aiming:
-		aiming = false
-		Engine.time_scale = base_speed
-	blot_target = null
-	if reticle:
-		reticle.visible = false
-	if hand_mat:
-		hand_mat.albedo_color.a = 0.0
-
-
-func _throw(at: Vector3, victim: Unit) -> void:
+func _throw(at: Vector3, type: String) -> void:
 	## Die Hand öffnet sich: ein Würfel der gewählten Art fällt auf den Zielpunkt
-	var type := sel_type
+	if int(pouch.get(type, 0)) <= 0:
+		return
 	pouch[type] = int(pouch[type]) - 1
 	spent.append(type)
-	drop_cool = 0.6
 	var a := randf() * TAU
 	var r := sqrt(randf()) * 0.22
 	_spawn_die(type, at + Vector3(cos(a) * r, 7.0, sin(a) * r), 0)
+	var hy := Vector3(0.75, 0, 0.66).normalized()
+	if hand_mat.albedo_color.a < 0.1:
+		hand.global_position = at + Vector3(0, 3.0, 0) - hy * 0.6
+		hand_mat.albedo_color.a = 0.74
 	var tw := create_tween()
 	tw.tween_interval(0.35)
 	tw.tween_property(hand_mat, "albedo_color:a", 0.0, 0.5)
-	if victim != null and victim.alive:
-		_blot(victim)
-	if int(pouch[type]) <= 0:
-		for k: String in DICE_ORDER:
-			if int(pouch[k]) > 0:
-				sel_type = k
-				break
 	_refresh_tray()
 	_refresh_hud()
 
@@ -914,9 +1008,10 @@ func _on_die_impact(d: Die, strength: float) -> void:
 	_shockwave(p, 1.2, Color(1.7, 1.6, 1.4))
 	for u in units:
 		if u.alive and Vector2(u.position.x - p.x, u.position.z - p.z).length() < 0.8 and absf(u.position.y - p.y) < 1.2:
-			u.take_hit(6 if u.team == 1 else 1, p, 1.0)
-			if u.alive:
-				u.fling(p, 2.0)
+			if u.team == 1:
+				u.take_hit(6, p, 1.0)
+				if u.alive:
+					u.fling(p, 2.0)
 	# Ein Treffer zerschlägt das Boot der Sachsen
 	if boat != null and boat_left > 0 and Vector2(p.x - boat_pos.x, p.z - boat_pos.z).length() < 1.7:
 		_smash_boat()
@@ -982,16 +1077,16 @@ func _on_die_settled(d: Die) -> void:
 			# So viele Krieger, wie der Würfel zeigt, eilen her und halten die Stellung
 			var list := _allies()
 			list.sort_custom(func(a: Unit, b: Unit) -> bool: return a.position.distance_squared_to(p) < b.position.distance_squared_to(p))
-			var n := mini(v, list.size())
+			var n := list.size()
 			for i in n:
 				var u := list[i]
 				var ang := TAU * i / maxf(1.0, n)
 				u.post = _ground(p + Vector3(cos(ang), 0, sin(ang)) * (0.55 if n > 1 else 0.0))
 				u.leash = 1.7
-				u.hold_t = 10.0
+				u.hold_t = 4.0 + v * 2.0
 				u.flash = 0.8
-			text = "Banner: %d halten hier" % n
-			_add_zone(d, type, v, 10.0)
+			text = "Banner: %d Augenblicke" % int(4 + v * 2)
+			_add_zone(d, type, v, 4.0 + v * 2.0)
 		"hammer":
 			# Druckwelle: alles im Umkreis fliegt nach außen; wer im Wasser landet, ertrinkt
 			_shockwave(p, 2.6, Color(1.9, 1.9, 2.0))
@@ -1002,8 +1097,8 @@ func _on_die_settled(d: Die) -> void:
 				if u.alive and dd < 2.6:
 					if u.team == 1:
 						u.take_hit(v + 2, p, 0.0)
-					if u.alive:
-						u.fling(p, (1.5 + v * 0.45) * (1.0 - dd / 4.0))
+						if u.alive:
+							u.fling(p, (1.5 + v * 0.45) * (1.0 - dd / 4.0))
 			text = "Hammer %d" % v
 			_dissolve(d, 1.2)
 		"kraft":
@@ -1120,6 +1215,7 @@ func _tick_zones(delta: float) -> void:
 
 func _focus_target() -> Vector3:
 	var c := _centroid(_allies())
+	dist_target = lerpf(dist_target, 36.0 if threat else 42.0, 0.02)
 	if threat:
 		# Im Kampf zieht es den Blick zum Getümmel
 		var foes := _foes()
@@ -1631,8 +1727,17 @@ func _build_ui() -> void:
 	font_title = load("res://assets/fonts/cinzel-700.woff2")
 	font_text = load("res://assets/fonts/alegreya-sans-500.woff2")
 	font_bold = load("res://assets/fonts/alegreya-sans-700.woff2")
+	touch = touch or DisplayServer.is_touchscreen_available()
+	ui_s = 1.4 if touch else 1.0
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	# Leichte Abdunklung, solange die Zeit steht
+	ui_dim = ColorRect.new()
+	ui_dim.color = Color(0.02, 0.03, 0.07, 0.3)
+	ui_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_dim.visible = false
+	layer.add_child(ui_dim)
 	# Titel (nur in der Höhle)
 	var tv := VBoxContainer.new()
 	tv.position = Vector2(56, 40)
@@ -1652,7 +1757,7 @@ func _build_ui() -> void:
 	_build_pouch_ui(layer)
 	_build_roster_ui(layer)
 	# Aufforderung unten in der Mitte
-	ui_prompt = _label("", font_text, 22, BONE)
+	ui_prompt = _label("", font_text, int(22 * ui_s), BONE)
 	ui_prompt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	ui_prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	ui_prompt.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -1677,7 +1782,7 @@ func _build_ui() -> void:
 	ui_tray.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	ui_tray.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	ui_tray.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	ui_tray.offset_bottom = -64
+	ui_tray.offset_bottom = -30 - int(34 * ui_s)
 	ui_tray.visible = false
 	layer.add_child(ui_tray)
 	# Kopfzeile in der Welt
@@ -1702,6 +1807,39 @@ func _build_ui() -> void:
 	ui_count.offset_top = 26
 	ui_count.offset_right = -36
 	hud.add_child(ui_count)
+	# Ansage vor einer Begegnung
+	var bp := PanelContainer.new()
+	bp.add_theme_stylebox_override("panel", _glass())
+	bp.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	bp.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bp.offset_top = 100
+	bp.custom_minimum_size = Vector2(int(720 * minf(ui_s, 1.25)), 0)
+	bp.visible = false
+	layer.add_child(bp)
+	ui_brief = bp
+	var bv := VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 8)
+	bp.add_child(bv)
+	ui_brief_title = _label("", font_title, int(30 * ui_s), GOLD)
+	bv.add_child(ui_brief_title)
+	ui_brief_a = _label("", font_text, int(21 * ui_s), BONE)
+	ui_brief_a.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bv.add_child(ui_brief_a)
+	ui_brief_b = _label("", font_text, int(21 * ui_s), GOLD)
+	ui_brief_b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bv.add_child(ui_brief_b)
+	var bb := _panel_button("WEITER", 220)
+	bb.custom_minimum_size = Vector2(int(220 * ui_s), int(52 * ui_s))
+	bb.add_theme_font_size_override("font_size", int(20 * ui_s))
+	bb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	bb.pressed.connect(_brief_close)
+	bv.add_child(bb)
+	# Hinweis für hochkant gehaltene Geräte
+	ui_turn = _label("Bitte das Gerät quer halten", font_title, 40, BONE)
+	ui_turn.set_anchors_preset(Control.PRESET_CENTER)
+	ui_turn.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ui_turn.visible = false
+	layer.add_child(ui_turn)
 	ui_banner = _label("", font_title, 56, GOLD)
 	ui_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	ui_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1809,6 +1947,13 @@ func _build_roster_ui(layer: CanvasLayer) -> void:
 	ui_roster_total = _label("", font_text, 18, GOLD)
 	ui_roster_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	v.add_child(ui_roster_total)
+	# Aufbruch: führt wie der Klick auf die Schale in die Welt
+	ui_start = _panel_button("AUFBRUCH", 300)
+	ui_start.custom_minimum_size = Vector2(300, 54)
+	ui_start.add_theme_font_override("font", font_title)
+	ui_start.add_theme_font_size_override("font_size", 22)
+	ui_start.pressed.connect(_start_map)
+	v.add_child(ui_start)
 
 
 func _roster_toggle(i: int) -> void:
@@ -1875,21 +2020,24 @@ func _refresh_roster() -> void:
 func _refresh_tray() -> void:
 	for c in ui_tray.get_children():
 		c.queue_free()
-	var n := 0
-	for k: String in DICE_ORDER:
-		n += 1
-		var info: Dictionary = DICE[k]
-		var count := int(pouch[k])
-		var col: Color = info.color
+	var list: Array = DICE_ORDER.duplicate()
+	list.append("blot")
+	for k: String in list:
+		var is_blot := k == "blot"
+		var count := 1 if is_blot else int(pouch[k])
+		var col: Color = Color("ff5a4a") if is_blot else DICE[k].color
+		var on := armed and k == sel_type
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(92, 70)
+		b.custom_minimum_size = Vector2(int(92 * ui_s), int(70 * ui_s))
 		b.disabled = count <= 0
 		for st: String in ["normal", "hover", "pressed", "disabled"]:
 			var sb := StyleBoxFlat.new()
-			sb.bg_color = Color(col.r * 0.3, col.g * 0.3, col.b * 0.3, 0.9 if count > 0 else 0.35)
-			sb.border_color = Color(1, 1, 1, 0.95) if k == sel_type and count > 0 else Color(col.r, col.g, col.b, 0.6 if count > 0 else 0.2)
-			sb.set_border_width_all(3 if k == sel_type and count > 0 else 1)
+			sb.bg_color = Color(col.r * 0.3, col.g * 0.3, col.b * 0.3, 0.92 if count > 0 else 0.35)
+			if on:
+				sb.bg_color = Color(col.r * 0.6, col.g * 0.6, col.b * 0.6, 0.95)
+			sb.border_color = Color(1, 1, 1, 0.95) if on else Color(col.r, col.g, col.b, 0.6 if count > 0 else 0.2)
+			sb.set_border_width_all(3 if on else 1)
 			sb.set_corner_radius_all(10)
 			b.add_theme_stylebox_override(st, sb)
 		var v := VBoxContainer.new()
@@ -1898,10 +2046,11 @@ func _refresh_tray() -> void:
 		v.add_theme_constant_override("separation", -4)
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(v)
-		var cnt := _label(str(count), font_title, 26, col if count > 0 else Color(1, 1, 1, 0.3))
+		var cnt := _label("+3" if is_blot else str(count), font_title, int(26 * ui_s), col if count > 0 else Color(1, 1, 1, 0.3))
 		cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(cnt)
-		var nm := _label(String(info.name).replace("rune", "").replace("knochen", "").replace("stein", ""), font_text, 15, BONE if count > 0 else Color(1, 1, 1, 0.3))
+		var short := "Blót" if is_blot else String(DICE[k].name).replace("rune", "").replace("knochen", "").replace("stein", "")
+		var nm := _label(short, font_text, int(15 * ui_s), BONE if count > 0 else Color(1, 1, 1, 0.3))
 		nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(nm)
 		b.pressed.connect(_select.bind(k))
@@ -1915,26 +2064,33 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.keycode == KEY_SPACE or e.keycode == KEY_ENTER:
 			_press()
 		elif state == S.MARCH and e.keycode >= KEY_1 and e.keycode <= KEY_7:
-			var k: String = DICE_ORDER[e.keycode - KEY_1]
-			if int(pouch[k]) > 0:
-				_select(k)
+			_select(DICE_ORDER[e.keycode - KEY_1])
+		elif state == S.MARCH and e.keycode == KEY_8:
+			_select("blot")
+		elif state == S.MARCH and e.keycode == KEY_ESCAPE:
+			_disarm()
 	elif e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_LEFT and state == S.HUB:
 			if e.pressed and _bowl_hover():
 				_start_map()
 		elif e.button_index == MOUSE_BUTTON_LEFT and state == S.MARCH:
-			# Halten, zielen, loslassen: Odins Hand
-			if e.pressed:
-				_aim_start(e.position)
-			else:
-				_aim_release()
+			if briefing:
+				if e.pressed:
+					_brief_close()
+			elif armed:
+				# Drücken zeigt das Ziel, Loslassen wirft
+				aim = _aim_point(e.position)
+				if e.pressed:
+					pressing = true
+				elif pressing:
+					_fire()
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			dragging = e.pressed
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
 			dist_target = maxf(32.0, dist_target - 4.0)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
 			dist_target = minf(100.0, dist_target + 4.0)
-	elif e is InputEventMouseMotion and aiming:
+	elif e is InputEventMouseMotion and armed:
 		aim = _aim_point(e.position)
 	elif e is InputEventMouseMotion and dragging and cam_map:
 		yaw = clampf(yaw - e.relative.x * 0.004, -0.9, 0.9)
@@ -1962,7 +2118,7 @@ func _physics_process(delta: float) -> void:
 		_tick_zones(delta)
 		_tick_march(delta)
 		_auto(delta)
-	if state != S.HUB and Engine.get_physics_frames() % 20 == 0 and not aiming:
+	if state != S.HUB and Engine.get_physics_frames() % 20 == 0 and not armed:
 		_refresh_hud()
 
 
@@ -1971,8 +2127,10 @@ func _auto(delta: float) -> void:
 	if not auto or state != S.MARCH:
 		return
 	if hold_aim:
-		if not aiming and _can_drop():
-			_aim_start(get_viewport().get_visible_rect().size * Vector2(0.55, 0.45))
+		if not armed and threat:
+			_select("hammer")
+		if armed:
+			aim = _ground(_centroid(_foes()))
 		return
 	auto_t += delta
 	if not threat or auto_t < 2.4 or _pouch_total() == 0:
@@ -1995,15 +2153,16 @@ func _auto(delta: float) -> void:
 		target = c.lerp(fc, 0.35)
 	elif chase and randf() < 0.6:
 		target = runner.position + _path_dir(runner_s) * 0.9
-	_throw(_ground(target), null)
+	_throw(_ground(target), sel_type)
 
 
 func _process(delta: float) -> void:
 	t += delta
 	_update_bars()
 	_update_camera(minf(1.0, delta * 5.0))
-	if aiming:
+	if armed:
 		_place_hand()
+		_refresh_hud()
 	hall.animate(t)
 	if state == S.HUB:
 		var over := _bowl_hover() and _ready_to_go()
@@ -2014,7 +2173,10 @@ func _process(delta: float) -> void:
 	else:
 		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	if ui_prompt.visible:
-		ui_prompt.modulate.a = 0.7 + sin(t * 2.6) * 0.3
+		ui_prompt.modulate.a = 1.0 if armed else 0.7 + sin(t * 2.6) * 0.3
+	if Engine.get_process_frames() % 30 == 0:
+		var ws := get_window().size
+		ui_turn.visible = ws.y > ws.x
 
 
 # ---------------------------------------------------------------- Testhilfen
@@ -2033,6 +2195,10 @@ func _read_args() -> void:
 			wait_key = a.substr(13)
 		elif a.begins_with("--shot-enc="):
 			wait_key = "ENC" + a.substr(11)
+		elif a == "--hold-brief":
+			hold_brief = true
+		elif a == "--touch":
+			touch = true
 		elif a == "--hold-aim":
 			hold_aim = true
 		elif a.begins_with("--wins="):
@@ -2054,7 +2220,7 @@ func _shoot(shot: String, secs: float, wait_key: String) -> void:
 	if wait_key != "":
 		while not state_count.has(wait_key):
 			await get_tree().process_frame
-	await get_tree().create_timer(secs).timeout
+	await get_tree().create_timer(secs, true, false, true).timeout
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(shot)
 	get_tree().quit()
