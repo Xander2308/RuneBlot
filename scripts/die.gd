@@ -51,9 +51,14 @@ func setup(k: String) -> void:
 	pm.bounce = 0.32
 	physics_material_override = pm
 
-	var mat := Flat.mat(info.color)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = info.color
+	mat.roughness = info.rough
 	if _ink_mat == null:
-		_ink_mat = Flat.mat(Color("2a2420"), 1.0)
+		var ink := StandardMaterial3D.new()
+		ink.albedo_color = Color("2a2420")
+		ink.roughness = 0.8
+		_ink_mat = ink
 
 	match k:
 		"d6": _build_d6(mat)
@@ -246,7 +251,7 @@ func _add_label(txt: String, pos: Vector3, n: Vector3, up: Vector3, px: float) -
 	l.modulate = Color("f4ead2")
 	l.outline_size = 0
 	l.double_sided = false
-	l.shaded = false
+	l.shaded = true
 	l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	if txt == "6" or txt == "9":
 		l.text = txt + "."

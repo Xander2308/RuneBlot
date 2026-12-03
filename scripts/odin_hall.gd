@@ -10,9 +10,17 @@ const M := 48.7
 const ALTAR_SCALE := 0.59
 const RIM_LOCAL := Vector3(-0.033, 0.5, 0.023) # Schalenrand-Mitte im Altar-Modell
 
+const T_RELEASE := 1.14 # Sekunden nach Wurfbeginn öffnet sich die Hand
+const ODIN_POS := Vector3(0.74, -0.66, 0.26)
+const ODIN_ROT := -1.95
+const X := Vector3.RIGHT
+const Z := Vector3.BACK
+
 var hand: Node3D
-var hand_rest := Transform3D()
 var odin: Node3D
+var skel: Skeleton3D
+var anim: AnimationPlayer
+var poses := {}
 var odin_cam := Transform3D()
 var world: Node3D
 var candles: Array[OmniLight3D] = []
@@ -30,8 +38,7 @@ func build() -> void:
 	add_child(world)
 	_place("res://assets/models/altar_cut.glb", Vector3.ZERO, 0.0, ALTAR_SCALE)
 	_place("res://assets/models/cave.glb", Vector3(0.1, -0.02, -2.9), 0.0, 1.5)
-	odin = _place("res://assets/models/odin2.glb", Vector3(0.6, -0.64, 0.22), -2.0, 1.0)
-	_build_hand()
+	_build_odin()
 	_build_lights()
 	_build_embers()
 	# Kamera: vor dem Altar, leicht erhöht, Odin angeschnitten rechts im Bild
@@ -105,20 +112,101 @@ func _build_bowl_collision() -> void:
 	add_child(body)
 
 
-func _build_hand() -> void:
-	# Die Hand des Sehers, kommt beim Wurf über die Schale
+# ---------------------------------------------------------------- Odin (geriggt)
+# Posen als Drehungen im Modellraum (Y oben, Blick +Z, links +X), Eltern zuerst.
+const BODY := [["Spine", X, 12.0], ["Spine1", X, 10.0], ["Neck", X, 8.0], ["Head", X, 14.0]]
+const L_ARM := [["LeftArm", Z, -44.0], ["LeftArm", X, -16.0], ["LeftForeArm", X, -38.0]]
+const POSES := {
+	"base": [BODY, L_ARM, [["RightArm", Z, 44.0], ["RightArm", X, -14.0], ["RightForeArm", X, -36.0]]],
+	"breath": [[["Spine", X, 13.5], ["Spine1", X, 11.0], ["Neck", X, 8.0], ["Head", X, 12.0]], L_ARM,
+		[["RightArm", Z, 44.0], ["RightArm", X, -15.0], ["RightForeArm", X, -39.0]]],
+	"gather": [[["Spine", X, 7.0], ["Spine1", X, 8.0], ["Neck", X, 6.0], ["Head", X, 10.0]], L_ARM,
+		[["RightArm", Z, 40.0], ["RightArm", X, -12.0], ["RightForeArm", X, -100.0], ["RightHand", X, -15.0]]],
+	"shake": [[["Spine", X, 7.0], ["Spine1", X, 8.0], ["Neck", X, 6.0], ["Head", X, 9.0]], L_ARM,
+		[["RightArm", Z, 40.0], ["RightArm", X, -14.0], ["RightForeArm", X, -86.0], ["RightHand", X, 12.0]]],
+	"reach": [[["Spine", X, 17.0], ["Spine1", X, 13.0], ["Neck", X, 8.0], ["Head", X, 16.0]], L_ARM,
+		[["RightArm", Z, 30.0], ["RightArm", X, -72.0], ["RightForeArm", X, -22.0], ["RightHand", X, -10.0]]],
+	"release": [[["Spine", X, 18.0], ["Spine1", X, 13.0], ["Neck", X, 8.0], ["Head", X, 16.0]], L_ARM,
+		[["RightArm", Z, 30.0], ["RightArm", X, -78.0], ["RightForeArm", X, -8.0], ["RightHand", X, 45.0]]],
+	"after": [[["Spine", X, 15.0], ["Spine1", X, 12.0], ["Neck", X, 8.0], ["Head", X, 15.0]], L_ARM,
+		[["RightArm", Z, 30.0], ["RightArm", X, -74.0], ["RightForeArm", X, -12.0], ["RightHand", X, 25.0]]],
+}
+const ANIM_BONES := ["Spine", "Spine1", "Neck", "Head", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm", "RightHand"]
+
+
+func _build_odin() -> void:
+	odin = _place("res://assets/chars/odin.glb", ODIN_POS, ODIN_ROT, 1.0)
+	skel = odin.find_children("*", "Skeleton3D", true, false)[0]
+	var att := BoneAttachment3D.new()
+	att.bone_name = "mixamorig_RightHand"
+	skel.add_child(att)
 	hand = Node3D.new()
-	hand.name = "Hand"
-	world.add_child(hand)
-	var model: PackedScene = load("res://assets/models/hand.glb")
-	var h := model.instantiate() as Node3D
-	h.rotation = Vector3(0, PI, -0.4)
-	h.scale = Vector3.ONE * 0.9
-	hand.add_child(h)
-	h.visible = false # Odins eigene Hände sind im Modell; Wurf-Animation folgt per Rig
-	_fix_materials(h)
-	hand_rest = Transform3D(Basis.from_euler(Vector3(0, -0.3, 0)), Vector3(1.6, 0.9, 0.9))
-	hand.transform = hand_rest
+	hand.position = Vector3(0, 0.12, 0.03)
+	att.add_child(hand)
+	for name: String in POSES.keys():
+		poses[name] = _capture(POSES[name])
+	skel.reset_bone_poses()
+	anim = AnimationPlayer.new()
+	anim.name = "Anim"
+	odin.add_child(anim)
+	var lib := AnimationLibrary.new()
+	lib.add_animation("idle", _clip([[0.0, "base"], [2.4, "breath"], [4.8, "base"]], true))
+	lib.add_animation("throw", _clip([[0.0, "base"], [0.5, "gather"], [0.62, "shake"], [0.74, "gather"],
+		[1.02, "reach"], [T_RELEASE, "release"], [1.8, "after"], [3.0, "base"]], false))
+	anim.add_animation_library("", lib)
+	anim.play("idle")
+
+
+func _rot(bone: String, axis: Vector3, deg: float) -> void:
+	# Dreht einen Knochen um eine Achse des Modellraums (um sein Gelenk)
+	var i := skel.find_bone("mixamorig_" + bone)
+	var g := skel.get_bone_global_pose(i)
+	var ng := Transform3D(Basis(axis, deg_to_rad(deg)) * g.basis, g.origin)
+	var p := skel.get_bone_parent(i)
+	var pg := skel.get_bone_global_pose(p) if p >= 0 else Transform3D()
+	skel.set_bone_pose_rotation(i, (pg.affine_inverse() * ng).basis.get_rotation_quaternion())
+
+
+func _capture(groups: Array) -> Dictionary:
+	skel.reset_bone_poses()
+	for g: Array in groups:
+		for r: Array in g:
+			_rot(r[0], r[1], r[2])
+	var out := {}
+	for b: String in ANIM_BONES:
+		out[b] = skel.get_bone_pose_rotation(skel.find_bone("mixamorig_" + b))
+	return out
+
+
+func _clip(keys: Array, loop: bool) -> Animation:
+	var a := Animation.new()
+	var base := str(odin.get_path_to(skel))
+	for b: String in ANIM_BONES:
+		var tr := a.add_track(Animation.TYPE_ROTATION_3D)
+		a.track_set_path(tr, NodePath("%s:mixamorig_%s" % [base, b]))
+		a.track_set_interpolation_type(tr, Animation.INTERPOLATION_CUBIC)
+		for k: Array in keys:
+			var q: Quaternion = poses[k[1]][b]
+			a.rotation_track_insert_key(tr, k[0], q)
+	a.length = keys[keys.size() - 1][0]
+	a.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
+	return a
+
+
+func play_throw() -> void:
+	anim.play("throw", 0.2)
+	anim.queue("idle")
+
+
+func hand_position() -> Vector3:
+	return hand.global_position
+
+
+func debug_pose(name: String) -> void:
+	anim.stop()
+	for b: String in ANIM_BONES:
+		var q: Quaternion = poses[name][b]
+		skel.set_bone_pose_rotation(skel.find_bone("mixamorig_" + b), q)
 
 
 func _build_lights() -> void:
@@ -139,6 +227,7 @@ func _build_lights() -> void:
 	world.add_child(opening)
 	for k in 3:
 		var beam := SpotLight3D.new()
+		beam.light_cull_mask = 2
 		beam.light_color = Color("b4ccff")
 		beam.light_energy = 18.0
 		beam.light_volumetric_fog_energy = 7.0
@@ -178,6 +267,7 @@ func _build_lights() -> void:
 		candle.layers = 2
 		world.add_child(candle)
 		var l := OmniLight3D.new()
+		l.light_cull_mask = 2
 		l.light_color = Color("ffae5a")
 		l.light_energy = 3.5
 		l.omni_range = 1.6 * M
@@ -205,14 +295,26 @@ func _build_lights() -> void:
 		world.add_child(flame)
 	# Warmes Seitenlicht auf Odins Hand und Gesicht
 	var rim := OmniLight3D.new()
+	rim.light_cull_mask = 2
 	rim.light_color = Color("ff9c50")
 	rim.light_energy = 4.0
 	rim.light_volumetric_fog_energy = 0.0
 	rim.omni_range = 1.2 * M
 	rim.position = Vector3(0.25, 0.55, 0.05)
 	world.add_child(rim)
+	# Die Welt in der Schale leuchtet Odin von unten an
+	var glow := OmniLight3D.new()
+	glow.light_cull_mask = 2
+	glow.light_color = Color("ffe6b8")
+	glow.light_energy = 2.2
+	glow.light_volumetric_fog_energy = 0.0
+	glow.omni_range = 1.5 * M
+	glow.omni_attenuation = 1.2
+	glow.position = Vector3(0.0, 0.42, 0.0)
+	world.add_child(glow)
 	# Kaltes Streulicht an den Höhlenwänden
 	var cold := OmniLight3D.new()
+	cold.light_cull_mask = 2
 	cold.light_color = Color("6f8fc8")
 	cold.light_energy = 2.5
 	cold.light_volumetric_fog_energy = 0.0
@@ -221,6 +323,7 @@ func _build_lights() -> void:
 	world.add_child(cold)
 	# Feuer hinter der Schale, rechts
 	fire_light = OmniLight3D.new()
+	fire_light.light_cull_mask = 2
 	fire_light.light_color = Color("ff7a2e")
 	fire_light.light_energy = 5.0
 	fire_light.omni_range = 2.2 * M
@@ -288,19 +391,3 @@ func animate(t: float) -> void:
 	for i in candles.size():
 		candles[i].light_energy = 4.0 + sin(t * 9.0 + i * 1.7) * 0.25 + sin(t * 23.0 + i) * 0.12
 	fire_light.light_energy = 4.0 + sin(t * 7.0) * 0.6 + sin(t * 17.0) * 0.3
-	if odin:
-		odin.position.y = -0.64 + sin(t * 1.1) * 0.003
-
-
-func throw_motion() -> Tween:
-	# Hand fährt über die Schale, holt aus und öffnet sich
-	var over := Transform3D(Basis.from_euler(Vector3(0.2, -0.6, 0.0)), Vector3(0.28, 0.62, 0.12))
-	var tw := create_tween()
-	tw.tween_property(hand, "transform", over, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(hand, "rotation:x", 0.9, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-	return tw
-
-
-func rest_motion() -> void:
-	var tw := create_tween()
-	tw.tween_property(hand, "transform", hand_rest, 0.9).set_trans(Tween.TRANS_SINE)
