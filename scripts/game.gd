@@ -62,6 +62,7 @@ var bag_size := BAG_BASE
 var wins := 0
 var herbs := 0 # Anzahl getrockneter Kräuter
 var ui_herbs: Label
+var ui_sub: Label
 var season_i := 0
 var amb_tint := Color(1, 1, 1)
 var snow: CPUParticles3D
@@ -106,6 +107,9 @@ var arena := {}
 var cells: Array[Dictionary] = []
 var zones: Array[MeshInstance3D] = []
 var hover_cell := -1
+var press_cell := -1
+var bar_shader: Shader
+var level := 0 # Schwierigkeit: steigt mit jedem Sieg
 var sel_cell := -1
 var throw_log: Array[String] = []
 
@@ -251,6 +255,39 @@ func _spawn(kind: String, team: int, pos: Vector3, face: float) -> Unit:
 	disc.position.y = 0.04
 	u.add_child(disc)
 	u.set_meta("disc", disc)
+	# Lebensbalken (im Kampfbereich sichtbar); der helle Streifen darüber zeigt einen Schild
+	if bar_shader == null:
+		bar_shader = Shader.new()
+		bar_shader.code = """shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, depth_test_disabled;
+uniform float ratio = 1.0;
+uniform float shield = 0.0;
+uniform vec3 col : source_color = vec3(0.5, 0.8, 0.4);
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+}
+void fragment() {
+	vec2 e = min(UV, 1.0 - UV) * vec2(8.0, 1.0);
+	float edge = step(min(e.x, e.y), 0.16);
+	vec3 c = mix(vec3(0.06, 0.05, 0.05), col, step(UV.x, ratio));
+	if (shield > 0.0 && UV.y < 0.38 && UV.x < shield) { c = vec3(0.75, 0.9, 1.0); }
+	ALBEDO = mix(c, vec3(0.02), edge);
+	ALPHA = 0.92;
+}"""
+	var bar := MeshInstance3D.new()
+	var bq := QuadMesh.new()
+	bq.size = Vector2(0.4, 0.06)
+	bar.mesh = bq
+	var bm := ShaderMaterial.new()
+	bm.shader = bar_shader
+	bm.set_shader_parameter("col", Color("8fd36a") if team == 0 else Color("e0483c"))
+	bm.render_priority = 5
+	bar.material_override = bm
+	bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bar.position.y = 0.92 if kind != "brute" else 1.1
+	bar.visible = false
+	u.add_child(bar)
+	u.set_meta("bar", bar)
 	# Namensschild der eigenen Einheiten, nur während der Aufstellung sichtbar
 	if team == 0:
 		var tag := Label3D.new()
@@ -264,7 +301,7 @@ func _spawn(kind: String, team: int, pos: Vector3, face: float) -> Unit:
 		tag.modulate = BONE
 		tag.outline_modulate = Color(0, 0, 0, 0.85)
 		tag.outline_size = 10
-		tag.position.y = 1.05
+		tag.position.y = 1.18
 		tag.visible = false
 		u.add_child(tag)
 		u.set_meta("tag", tag)
@@ -310,7 +347,7 @@ func _spawn_foes(spot: int, season: int) -> void:
 	var dir := _path_dir(wave_s[spot])
 	var side := Vector3(-dir.z, 0, dir.x)
 	var list: Array[String] = []
-	for i in 3 + spot + season + (2 if season == 1 else 0):
+	for i in 3 + spot + season + (2 if season == 1 else 0) + (level + 1) / 2:
 		list.append("saxon")
 	for i in (1 if spot >= 1 else 0) + (1 if season == 2 else 0):
 		list.append("brute")
@@ -323,6 +360,8 @@ func _spawn_foes(spot: int, season: int) -> void:
 				break
 		var u := _spawn(kind, 1, pos, atan2(-dir.x, -dir.z))
 		u.set_meta("wave", spot * 3 + season)
+		u.max_hp = int(round(u.max_hp * (1.0 + 0.08 * level)))
+		u.hp = u.max_hp
 		if season > 0:
 			# Neue Feinde erscheinen mit einem kurzen Aufleuchten
 			u.flash = 1.0
@@ -458,6 +497,7 @@ func _load_progress() -> void:
 		if data is Dictionary:
 			wins = int((data as Dictionary).get("wins", 0))
 	herbs = mini(wins, HERBS.size())
+	level = mini(wins, 6)
 	var ids: Array = []
 	var lines: Array[String] = []
 	for i in herbs:
@@ -472,6 +512,8 @@ func _load_progress() -> void:
 		ui_herbs.text = "Der Kräuterständer ist leer. Jeder Sieg trocknet ein neues Kraut."
 	else:
 		ui_herbs.text = "GETROCKNETE KRÄUTER\n" + "\n".join(lines)
+	if wins > 0:
+		ui_sub.text = "Raubzug %d  ·  Wähle Odins Würfel. Dann blicke in die Schale." % (wins + 1)
 	_refresh_bag()
 
 
@@ -1351,6 +1393,7 @@ func _build_ui() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tv.add_child(title)
 	var sub := _label("Wähle Odins Würfel. Dann blicke in die Schale.", font_text, 24, Color("cfc7b6"))
+	ui_sub = sub
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tv.add_child(sub)
 	ui_herbs = _label("", font_text, 18, Color("b9b2a3"))
@@ -1520,7 +1563,12 @@ func _unhandled_input(e: InputEvent) -> void:
 			if _bowl_hover():
 				_start_map()
 		elif e.button_index == MOUSE_BUTTON_LEFT and e.pressed and state == S.PLACE:
+			press_cell = hover_cell
 			_cell_click()
+		elif e.button_index == MOUSE_BUTTON_LEFT and not e.pressed and state == S.PLACE:
+			# Ziehen: auf einer Figur drücken, über dem Zielfeld loslassen
+			if sel_cell >= 0 and sel_cell == press_cell and hover_cell >= 0 and hover_cell != sel_cell:
+				_cell_click()
 		elif e.button_index == MOUSE_BUTTON_RIGHT or (e.button_index == MOUSE_BUTTON_LEFT and state != S.PLACE):
 			dragging = e.pressed
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
@@ -1576,8 +1624,23 @@ func _physics_process(delta: float) -> void:
 		_refresh_hud()
 
 
+func _update_bars() -> void:
+	var show := not arena.is_empty()
+	for u in units:
+		if not u.has_meta("bar"):
+			continue
+		var bar: MeshInstance3D = u.get_meta("bar")
+		var mine := u.team == 0 or int(u.get_meta("wave")) == _fight_id()
+		bar.visible = u.alive and ((show and mine) or (u.team == 0 and u.hp < u.max_hp))
+		if bar.visible:
+			var m: ShaderMaterial = bar.material_override
+			m.set_shader_parameter("ratio", clampf(float(u.hp) / u.max_hp, 0.0, 1.0))
+			m.set_shader_parameter("shield", clampf(float(u.shield) / u.max_hp, 0.0, 1.0))
+
+
 func _process(delta: float) -> void:
 	t += delta
+	_update_bars()
 	_update_camera(minf(1.0, delta * 5.0))
 	_update_cells(delta)
 	hall.animate(t)
