@@ -24,6 +24,8 @@ const WAVES := [
 const ARENA_R := 3.3 # Runenkreis um den Kampfbereich, zugleich Wand für die Würfel
 const ZONE_R := 1.05 # Wirkradius eines gelandeten Würfels
 const CELL := 0.62 # Rastermaß für die Aufstellung
+const TEAM_COLORS := [Color("f3ead2"), Color("d2362b")]
+const UNIT_NAMES := {"warrior": "Krieger", "spearman": "Speer", "archer": "Bogen", "mage": "Magier"}
 const GOLD := Color("f0c46a")
 const BONE := Color("f2ecdf")
 
@@ -60,6 +62,7 @@ var chosen := {"d6": 2, "d4": 1, "d8": 1, "bone": 2}
 var ring_tex: ImageTexture
 var hand_tex: ImageTexture
 var zone_tex: ImageTexture
+var field_tex: ImageTexture
 var arena := {}
 var cells: Array[Dictionary] = []
 var zones: Array[Decal] = []
@@ -121,6 +124,12 @@ func _ready() -> void:
 	zi.fill(Color(0, 0, 0, 0))
 	_ring(zi, Vector2(64, 64), 58.0, 2.2)
 	zone_tex = ImageTexture.create_from_image(zi)
+	var fi := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for x in 128:
+		for y in 128:
+			var r := Vector2(x - 63.5, y - 63.5).length() / 64.0
+			fi.set_pixel(x, y, Color(1, 1, 1, clampf((0.93 - r) * 14.0, 0.0, 1.0)))
+	field_tex = ImageTexture.create_from_image(fi)
 	_spawn_all()
 	_read_args()
 	_set_state(S.HUB)
@@ -183,6 +192,39 @@ func _spawn(kind: String, team: int, pos: Vector3, face: float) -> Unit:
 	u.died.connect(_on_died)
 	u.hit_landed.connect(_on_hit)
 	units.append(u)
+	# Standscheibe in Teamfarbe: eigene hell, Feinde rot
+	var disc := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.2 if kind != "brute" else 0.27
+	cm.bottom_radius = cm.top_radius
+	cm.height = 0.02
+	cm.radial_segments = 20
+	disc.mesh = cm
+	var dm := StandardMaterial3D.new()
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.albedo_color = TEAM_COLORS[team]
+	disc.material_override = dm
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	disc.position.y = 0.04
+	u.add_child(disc)
+	u.set_meta("disc", disc)
+	# Namensschild der eigenen Einheiten, nur während der Aufstellung sichtbar
+	if team == 0:
+		var tag := Label3D.new()
+		tag.text = UNIT_NAMES.get(kind, kind)
+		tag.font = font_bold
+		tag.font_size = 40
+		tag.pixel_size = 0.0045
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.no_depth_test = true
+		tag.fixed_size = false
+		tag.modulate = BONE
+		tag.outline_modulate = Color(0, 0, 0, 0.85)
+		tag.outline_size = 10
+		tag.position.y = 1.05
+		tag.visible = false
+		u.add_child(tag)
+		u.set_meta("tag", tag)
 	return u
 
 
@@ -244,6 +286,8 @@ func _centroid(list: Array[Unit]) -> Vector3:
 
 
 func _on_died(u: Unit) -> void:
+	if u.has_meta("disc"):
+		(u.get_meta("disc") as Node3D).visible = false
 	_chips(u.position + Vector3(0, 0.4, 0), Color("9c1f1a"), 14)
 	_sound(2, 0.8, 0.7)
 
@@ -268,10 +312,17 @@ func _set_state(s: int) -> void:
 			ui_prompt.text = "Stelle deine Krieger auf   ·   LEERTASTE: Odin würfelt"
 		S.VICTORY, S.DEFEAT:
 			ui_prompt.text = "LEERTASTE   ·   Zurück in Odins Höhle"
+	_show_tags(s == S.PLACE)
 	_refresh_hud()
 	if s in [S.VICTORY, S.DEFEAT] and quit_at_end:
 		print("RESULT ", S.keys()[s], " allies_left=", _allies().size(), " t=", snappedf(t, 0.1))
 		get_tree().quit()
+
+
+func _show_tags(on: bool) -> void:
+	for u in units:
+		if u.has_meta("tag"):
+			(u.get_meta("tag") as Label3D).visible = on and u.alive
 
 
 func _refresh_hud() -> void:
@@ -341,6 +392,15 @@ func _open_arena() -> void:
 	ring.scale = Vector3.ONE * 0.05
 	add_child(ring)
 	ring.create_tween().tween_property(ring, "scale", Vector3.ONE, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var field := Decal.new()
+	field.size = Vector3(ARENA_R * 2.0, 4.0, ARENA_R * 2.0)
+	field.texture_albedo = field_tex
+	field.modulate = Color("d8c39a")
+	field.albedo_mix = 0.0
+	field.cull_mask = 4
+	field.position = _ground(c)
+	add_child(field)
+	field.create_tween().tween_property(field, "albedo_mix", 0.55, 0.8)
 	_sound(2, 0.6, 1.4)
 	# Unsichtbare Wand: hält die Würfel im Kreis
 	var wall := StaticBody3D.new()
@@ -353,14 +413,14 @@ func _open_arena() -> void:
 		var a := TAU * i / n
 		var cs := CollisionShape3D.new()
 		var box := BoxShape3D.new()
-		box.size = Vector3(TAU * (ARENA_R + 0.3) / n * 1.15, 18.0, 0.5)
+		box.size = Vector3(TAU * (ARENA_R - 0.35) / n * 1.15, 18.0, 0.5)
 		cs.shape = box
-		cs.position = Vector3(cos(a), 0, sin(a)) * (ARENA_R + 0.3) + Vector3(0, 8.0, 0)
+		cs.position = Vector3(cos(a), 0, sin(a)) * (ARENA_R - 0.35) + Vector3(0, 8.0, 0)
 		cs.rotation.y = -a + PI / 2
 		wall.add_child(cs)
 	wall.position = _ground(c)
 	add_child(wall)
-	arena = {"center": c, "dir": dir, "side": side, "ring": ring, "wall": wall}
+	arena = {"center": c, "dir": dir, "side": side, "ring": ring, "wall": wall, "field": field}
 	_build_cells(c, dir, side)
 	await get_tree().create_timer(0.9).timeout
 	_set_state(S.PLACE)
@@ -549,6 +609,10 @@ func _close_arena() -> void:
 	tw.parallel().tween_property(ring, "albedo_mix", 0.0, 0.8)
 	tw.tween_callback(ring.queue_free)
 	(arena.wall as StaticBody3D).queue_free()
+	var field: Decal = arena.field
+	var ft := field.create_tween()
+	ft.tween_property(field, "albedo_mix", 0.0, 0.8)
+	ft.tween_callback(field.queue_free)
 	for c in cells:
 		(c.node as MeshInstance3D).queue_free()
 	cells.clear()

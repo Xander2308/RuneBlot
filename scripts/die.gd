@@ -27,6 +27,7 @@ var nudges := 0
 var _last_sound := 0.0
 
 static var _ink_mat: Material
+const SIZE := 0.6 # Würfelgröße im Verhältnis zur ursprünglichen Bauform
 
 
 static func create(k: String) -> Die:
@@ -69,6 +70,33 @@ func setup(k: String) -> void:
 
 
 # ---------------------------------------------------------------- Formen
+	_resize(SIZE)
+
+
+func _resize(f: float) -> void:
+	## Verkleinert Form und Aussehen gemeinsam (ein Physikkörper selbst darf nicht skaliert werden)
+	for c in get_children():
+		if not (c is Node3D):
+			continue
+		var n := c as Node3D
+		n.position *= f
+		if n is CollisionShape3D:
+			var sh := (n as CollisionShape3D).shape
+			if sh is BoxShape3D:
+				(sh as BoxShape3D).size *= f
+			elif sh is ConvexPolygonShape3D:
+				var pts := (sh as ConvexPolygonShape3D).points
+				for i in pts.size():
+					pts[i] *= f
+				(sh as ConvexPolygonShape3D).points = pts
+			elif sh is SphereShape3D:
+				(sh as SphereShape3D).radius *= f
+			elif sh is CapsuleShape3D:
+				(sh as CapsuleShape3D).radius *= f
+				(sh as CapsuleShape3D).height *= f
+		else:
+			n.scale *= f
+
 
 func _build_d6(mat: Material) -> void:
 	var s := 0.55
