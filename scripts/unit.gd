@@ -48,6 +48,7 @@ var dead_t := 0.0
 var blessed_by := {}
 var base_scale := 1.0
 var gone := false # vom Spiel zu entfernen
+var stuck_t := 0.0
 
 
 func setup(k: String, t: int, m: Node3D) -> void:
@@ -158,13 +159,18 @@ func _move_toward(p: Vector3, delta: float, spd: float, stop: float) -> bool:
 	var nx := position.x + step.x
 	var nz := position.z + step.z
 	# Wer ins Wasser gestoßen wurde, darf frei zurück an Land
-	if map.is_walkable(nx, nz) or not map.is_walkable(position.x, position.z):
+	if map.is_walkable(nx, nz) or not map.is_walkable(position.x, position.z) or stuck_t > 0.4:
 		position.x = nx
 		position.z = nz
+		stuck_t = maxf(0.0, stuck_t - delta)
 	elif map.is_walkable(nx, position.z):
 		position.x = nx
+		stuck_t += delta * 0.5
 	elif map.is_walkable(position.x, nz):
 		position.z = nz
+		stuck_t += delta * 0.5
+	else:
+		stuck_t += delta # festgefahren: gleich einfach durchgehen
 	facing = atan2(d.x, d.z)
 	_play("run" if spd > 2.0 else "walk")
 	return true

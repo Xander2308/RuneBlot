@@ -746,6 +746,8 @@ func _physics_process(delta: float) -> void:
 				u.goal = _slot(u.get_meta("slot"), leader_s)
 				if u.position.distance_to(u.goal) > 0.7:
 					arrived = arrived and march_t > 40.0
+					if verbose and march_t > 12.0 and Engine.get_physics_frames() % 240 == 0:
+						print('  LATE ', u.kind, ' pos=', u.position.snapped(Vector3.ONE * 0.1), ' goal=', u.goal.snapped(Vector3.ONE * 0.1), ' mode=', u.mode, ' air=', u.airborne, ' walk=', map.is_walkable(u.position.x, u.position.z))
 			if list.is_empty():
 				_set_state(S.DEFEAT)
 			elif arrived:
