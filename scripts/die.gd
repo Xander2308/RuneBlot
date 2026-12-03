@@ -26,6 +26,7 @@ var calm_time := 0.0
 var age := 0.0
 var nudges := 0
 var _last_sound := 0.0
+var body_mat: StandardMaterial3D
 
 static var _ink_mat: Material
 const SIZE := 0.6 # Würfelgröße im Verhältnis zur ursprünglichen Bauform
@@ -55,6 +56,7 @@ func setup(k: String) -> void:
 
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = info.color
+	body_mat = mat
 	mat.roughness = info.rough
 	if _ink_mat == null:
 		var ink := StandardMaterial3D.new()

@@ -7,12 +7,12 @@ signal died(unit: Unit)
 signal hit_landed(unit: Unit, target: Unit, dmg: int)
 
 const STATS := {
-	"warrior": {"hp": 14, "atk": 3, "reach": 0.8, "cd": 0.95, "speed": 1.7, "h": 0.75},
-	"spearman": {"hp": 12, "atk": 3, "reach": 1.15, "cd": 1.05, "speed": 1.7, "h": 0.75},
-	"archer": {"hp": 8, "atk": 2, "reach": 5.5, "cd": 1.5, "speed": 1.7, "h": 0.75, "ranged": "shoot"},
-	"mage": {"hp": 8, "atk": 4, "reach": 4.5, "cd": 2.2, "speed": 1.6, "h": 0.78, "ranged": "cast"},
-	"saxon": {"hp": 10, "atk": 2, "reach": 0.8, "cd": 1.05, "speed": 1.55, "h": 0.75},
-	"brute": {"hp": 30, "atk": 5, "reach": 1.0, "cd": 1.7, "speed": 1.2, "h": 0.92},
+	"warrior": {"hp": 22, "atk": 3, "reach": 0.8, "cd": 0.95, "speed": 1.7, "h": 0.75},
+	"spearman": {"hp": 19, "atk": 3, "reach": 1.15, "cd": 1.05, "speed": 1.7, "h": 0.75},
+	"archer": {"hp": 13, "atk": 2, "reach": 5.5, "cd": 1.5, "speed": 1.7, "h": 0.75, "ranged": "shoot"},
+	"mage": {"hp": 13, "atk": 4, "reach": 4.5, "cd": 2.2, "speed": 1.6, "h": 0.78, "ranged": "cast"},
+	"saxon": {"hp": 21, "atk": 2, "reach": 0.8, "cd": 1.05, "speed": 1.55, "h": 0.75},
+	"brute": {"hp": 60, "atk": 5, "reach": 1.0, "cd": 1.7, "speed": 1.2, "h": 0.92},
 }
 const GRAVITY := 22.0
 
@@ -51,6 +51,20 @@ var base_cd := 1.0
 var base_scale := 1.0
 var gone := false # vom Spiel zu entfernen
 var stuck_t := 0.0
+# Raubzug: Posten halten, fliehen, ertrinken, Eigenschaften
+static var corpses: Array[Vector3] = [] # liegengebliebene Tote bremsen, wo sie sich häufen
+var post := Vector3.ZERO
+var leash := 0.0 # > 0: hält die Stellung um den Posten
+var hold_t := 0.0 # Restdauer eines Banner-Befehls
+var flee_t := 0.0
+var flee_from := Vector3.ZERO
+var drown_t := 0.0
+var drowned := false
+var awake := true
+var lucky := false # überlebt den ersten tödlichen Treffer
+var bloodthirst := false
+var berserk := false
+var unit_name := ""
 
 
 func setup(k: String, t: int, m: Node3D) -> void:
@@ -123,26 +137,42 @@ func tick(delta: float, units: Array[Unit]) -> void:
 				knock = Vector3.ZERO
 		else:
 			knock = knock.move_toward(Vector3.ZERO, delta * 9.0)
-	match mode:
-		"march":
-			moving = _move_toward(goal, delta, speed, 0.08)
-			if not moving:
+	# Wasser tötet: wer hineingestoßen wird und nicht schnell herauskommt, ertrinkt
+	if not airborne and map.height_at(position.x, position.z) < -0.15:
+		drown_t += delta
+		if drown_t > (0.6 if team == 1 else 1.6):
+			drowned = true
+			hp = 0
+			_die(Vector3.ZERO, 0.3)
+			return
+	else:
+		drown_t = 0.0
+	if hold_t > 0.0:
+		hold_t -= delta
+		if hold_t <= 0.0:
+			leash = 0.0
+	if flee_t > 0.0:
+		# In Furcht: rennt vom Schrecken weg
+		flee_t -= delta
+		var away := position - flee_from
+		away.y = 0
+		away = away.normalized() if away.length() > 0.05 else Vector3.RIGHT
+		moving = _move_toward(position + away * 2.0, delta, speed * 1.5, 0.05)
+	else:
+		match mode:
+			"march":
+				moving = _move_toward(goal, delta, speed, 0.08)
+				if not moving:
+					_play("idle")
+			"fight":
+				moving = _tick_fight(delta, units)
+			_:
 				_play("idle")
-		"fight":
-			moving = _tick_fight(delta, units)
-		_:
-			_play("idle")
 	_separate(delta, units)
 	if not airborne:
 		var h: float = map.height_at(position.x, position.z)
 		position.y = lerpf(position.y, maxf(h, 0.0), minf(1.0, delta * 14.0))
 	rotation.y = lerp_angle(rotation.y, facing, minf(1.0, delta * 10.0))
-	# Ohne Animationen: einfaches Wippen und Vorstoßen, damit Leben drin ist
-	if anim == null:
-		bob += delta * (11.0 if moving else 2.5)
-		model.position.y = absf(sin(bob)) * (0.07 if moving else 0.015)
-		model.position.z = sin(lunge * PI) * 0.25
-		model.rotation.x = sin(lunge * PI) * 0.35
 	# Treffer: kurz gestaucht und breit
 	model.scale = Vector3(1.0 + flash * 0.25, 1.0 - flash * 0.2, 1.0 + flash * 0.25) * base_scale
 
@@ -152,6 +182,12 @@ func _move_toward(p: Vector3, delta: float, spd: float, stop: float) -> bool:
 	var dist := d.length()
 	if dist <= stop:
 		return false
+	var heap := 0
+	for c in corpses:
+		if absf(c.x - position.x) < 0.7 and absf(c.z - position.z) < 0.7:
+			heap += 1
+	if heap >= 3:
+		spd *= 0.65
 	var step := d / dist * minf(spd * delta, dist)
 	var nx := position.x + step.x
 	var nz := position.z + step.z
@@ -181,12 +217,20 @@ func _tick_fight(delta: float, units: Array[Unit]) -> bool:
 		var bd := 1e9
 		for u in units:
 			if u.alive and u.team != team:
+				if leash > 0.0 and u.position.distance_to(post) > leash + reach:
+					continue
 				var dd := position.distance_squared_to(u.position)
 				if dd < bd:
 					bd = dd
 					best = u
 		target = best
 	if target == null:
+		if leash > 0.0 and attack_t < 0.0:
+			# Niemand in Reichweite des Postens: zurück an den Platz
+			var back := _move_toward(post, delta, speed * 1.3, 0.15)
+			if not back:
+				_play("idle")
+			return back
 		_play("idle")
 		return false
 	var to := target.position - position
@@ -197,11 +241,14 @@ func _tick_fight(delta: float, units: Array[Unit]) -> bool:
 		attack_t -= delta
 		facing = atan2(to.x, to.z)
 		if attack_t < 0.0 and target.alive and (ranged != "" or dist < reach * 1.6):
-			var dmg := int(round((atk + atk_bonus) * atk_mult))
+			var dmg := int(round((atk + atk_bonus) * atk_mult * (1.5 if berserk and hp * 2 < max_hp else 1.0)))
 			target.take_hit(dmg, position, 2.2 if kind == "brute" else 1.0)
 			hit_landed.emit(self, target, dmg)
 		return false
 	if dist > reach:
+		if leash > 0.0 and ranged == "" and position.distance_to(post) > leash:
+			target = null
+			return _move_toward(post, delta, speed * 1.3, 0.15)
 		return _move_toward(target.position, delta, speed * 1.35, reach * 0.85)
 	facing = atan2(to.x, to.z)
 	if cool <= 0.0:
@@ -269,6 +316,11 @@ func take_hit(dmg: int, from: Vector3, force := 1.0) -> void:
 	var away := position - from
 	away.y = 0
 	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	awake = true
+	if hp <= 0 and lucky:
+		# Glückskind: der erste tödliche Treffer geht daneben
+		lucky = false
+		hp = 1
 	if hp <= 0:
 		_die(away, force)
 	else:
@@ -321,8 +373,8 @@ func _tick_dead(delta: float) -> void:
 	elif anim == null:
 		model.rotation.x = lerpf(model.rotation.x, PI / 2, minf(1.0, delta * 12.0))
 		model.position.y = 0.08
-	# Gefallene versinken nach einer Weile im Boden
-	if dead_t > 7.0:
-		position.y -= delta * 0.25
-		if dead_t > 10.0:
+	# Tote bleiben liegen, wo sie fielen. Nur das Meer nimmt sie.
+	if not airborne and map.height_at(position.x, position.z) < -0.1:
+		position.y -= delta * 0.3
+		if dead_t > 5.0:
 			gone = true
