@@ -1,5 +1,5 @@
 extends Node3D
-## Würfel-Labor: Insel, Kamera, Beutelwurf, Auswertung, Klang.
+## Würfel-Labor: Odin wirft vor der Opferschale, die Kamera fährt in die Welt.
 
 const SETS := {
 	"Beutel (gemischt)": ["d6", "d6", "d8", "d4", "bone", "bone"],
@@ -18,8 +18,11 @@ var dragging := false
 
 var dice: Array[Die] = []
 var throwing := false
-var bag: Node3D
-var bag_pos := Vector3(-11, 8.5, 10)
+var hall: OdinHall
+var view := 0.0 # 0 = Odin, 1 = Karte
+var view_tween: Tween
+var follow := Vector3.ZERO
+var banner: Label
 var foes: Array[Node3D] = []
 var allies: Array[Node3D] = []
 var labels: Array[Label3D] = []
@@ -46,11 +49,13 @@ func _ready() -> void:
 	rune_light = island.get_node("RuneLight")
 	_build_troops()
 	_build_longship()
-	_build_bag()
+	hall = OdinHall.new()
+	add_child(hall)
+	hall.build()
 	_build_camera()
 	_build_sound()
 	_build_ui()
-	await get_tree().create_timer(0.6).timeout
+	await get_tree().create_timer(1.2).timeout
 	throw_bag()
 
 
@@ -59,15 +64,15 @@ func _ready() -> void:
 func _build_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("cfd9d6")
+	env.background_color = Color("161b23")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("a9b8c8")
+	env.ambient_light_color = Color("8a9ab0")
 	env.ambient_light_energy = 0.4
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 0.92
 	env.fog_enabled = true
-	env.fog_light_color = Color("cfd9d6")
-	env.fog_density = 0.0035
+	env.fog_light_color = Color("1e2530")
+	env.fog_density = 0.0045
 	env.fog_sky_affect = 1.0
 	env.glow_enabled = false
 	env.glow_intensity = 0.35
@@ -83,9 +88,9 @@ func _build_environment() -> void:
 	sun.light_energy = 1.15
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.4
-	sun.directional_shadow_max_distance = 60.0
+	sun.directional_shadow_max_distance = 90.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.rotation_degrees = Vector3(-48, -38, 0)
+	sun.rotation_degrees = Vector3(-62, -30, 0)
 	add_child(sun)
 	var fill := DirectionalLight3D.new()
 	fill.light_color = Color("9fb6d6")
@@ -209,51 +214,49 @@ func _build_longship() -> void:
 		g.add_child(sh)
 
 
-func _build_bag() -> void:
-	# Odins Beutel schwebt am Inselrand und schüttet die Würfel aus
-	bag = Node3D.new()
-	bag.position = bag_pos
-	add_child(bag)
-	var leather := _mat("6e4a2e")
-	var body := MeshInstance3D.new()
-	var s := SphereMesh.new()
-	s.radius = 0.8
-	s.height = 1.5
-	s.radial_segments = 10
-	s.rings = 6
-	body.mesh = s
-	body.material_override = leather
-	bag.add_child(body)
-	var neck := MeshInstance3D.new()
-	neck.mesh = _cyl(0.32, 0.25, 0.45, 10)
-	neck.material_override = leather
-	neck.position.y = 0.85
-	bag.add_child(neck)
-	var cord := MeshInstance3D.new()
-	var tor := TorusMesh.new()
-	tor.inner_radius = 0.26
-	tor.outer_radius = 0.33
-	cord.mesh = tor
-	cord.material_override = _mat("c9a25a")
-	cord.position.y = 0.78
-	bag.add_child(cord)
-	bag.look_at(Vector3(0, bag_pos.y + 3, 0), Vector3.UP)
-	bag.rotate_object_local(Vector3.RIGHT, -0.4)
-
-
 func _build_camera() -> void:
 	cam = Camera3D.new()
 	cam.fov = 32
 	cam.far = 300
 	add_child(cam)
+	follow = focus
 	_update_camera(1.0)
 
 
 func _update_camera(k: float) -> void:
 	dist = lerpf(dist, dist_target, k)
+	# Während des Flugs folgt die Karten-Kamera den Würfeln
+	var target := focus
+	var flying := dice.filter(func(d: Die) -> bool: return is_instance_valid(d) and not d.is_settled)
+	if not flying.is_empty():
+		var c := Vector3.ZERO
+		for d in flying:
+			c += d.global_position
+		c /= flying.size()
+		c.y = clampf(c.y, 0.5, 4.0)
+		follow = follow.lerp(c, k * 0.6)
+	else:
+		follow = follow.lerp(focus, k * 0.3)
+	target = follow
 	var dir := Vector3(0, 0, 1).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
-	cam.position = focus + dir * dist
-	cam.look_at(focus, Vector3.UP)
+	var map_t := Transform3D(Basis.looking_at(-dir, Vector3.UP), target + dir * dist)
+	var w := smoothstep(0.0, 1.0, view)
+	if w <= 0.001:
+		cam.global_transform = hall.odin_cam
+	elif w >= 0.999:
+		cam.global_transform = map_t
+	else:
+		var q := Quaternion(hall.odin_cam.basis.orthonormalized()).slerp(Quaternion(map_t.basis.orthonormalized()), w)
+		# Bogen nach oben, damit die Fahrt über den Schalenrand gleitet
+		var pos := hall.odin_cam.origin.lerp(map_t.origin, w) + Vector3(0, sin(w * PI) * 4.0, 0)
+		cam.global_transform = Transform3D(Basis(q), pos)
+
+
+func _go_view(to: float, secs: float) -> void:
+	if view_tween:
+		view_tween.kill()
+	view_tween = create_tween()
+	view_tween.tween_property(self, "view", to, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
 # ---------------------------------------------------------------- Klang
@@ -328,7 +331,7 @@ func _build_ui() -> void:
 	h.add_theme_font_size_override("font_size", 34)
 	tv.add_child(h)
 	var sub := Label.new()
-	sub.text = "Würfel-Labor · Godot 4.7 + Jolt-Physik\nZiehen dreht die Insel, Mausrad zoomt."
+	sub.text = "Würfel-Labor · Odin vor der Opferschale\nZiehen dreht die Karte, Mausrad zoomt."
 	sub.add_theme_color_override("font_color", Color("cfc7b6"))
 	tv.add_child(sub)
 
@@ -357,7 +360,7 @@ func _build_ui() -> void:
 	ui_slowmo.button_pressed = true
 	hb.add_child(ui_slowmo)
 	var btn := Button.new()
-	btn.text = "  Beutel ausschütten  [Leertaste]  "
+	btn.text = "  Würfel werfen  [Leertaste]  "
 	btn.add_theme_font_size_override("font_size", 19)
 	var bs := StyleBoxFlat.new()
 	bs.bg_color = Color("f0c46a")
@@ -393,6 +396,17 @@ func _build_ui() -> void:
 	ui_result.custom_minimum_size = Vector2(320, 0)
 	res.add_child(ui_result)
 	ui_result.text = "[color=#b9b2a3]Letzter Wurf[/color]\nNoch nichts geworfen"
+	banner = Label.new()
+	banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	banner.offset_top = 110
+	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner.add_theme_font_size_override("font_size", 52)
+	banner.add_theme_color_override("font_color", Color("f0c46a"))
+	banner.add_theme_color_override("font_outline_color", Color(0.06, 0.07, 0.09, 0.9))
+	banner.add_theme_constant_override("outline_size", 14)
+	banner.modulate.a = 0.0
+	layer.add_child(banner)
 
 
 # ---------------------------------------------------------------- Wurf
@@ -408,13 +422,16 @@ func throw_bag() -> void:
 	for l in labels:
 		l.queue_free()
 	labels.clear()
-	ui_result.text = "[color=#b9b2a3]Letzter Wurf[/color]\nDie Würfel fallen …"
-	var tw := create_tween()
-	var base_rot := bag.rotation
-	tw.tween_property(bag, "rotation:x", base_rot.x - 0.9, 0.25).set_trans(Tween.TRANS_BACK)
-	await tw.finished
+	ui_result.text = "[color=#b9b2a3]Letzter Wurf[/color]\nOdin wirft …"
+	banner.modulate.a = 0.0
+	if view > 0.01:
+		_go_view(0.0, 1.1)
+		await view_tween.finished
+	var tw := hall.throw_motion()
+	await get_tree().create_timer(0.5).timeout
 	var kinds: Array = SETS[ui_set.get_item_text(ui_set.selected)]
-	var mouth := bag.global_transform * Vector3(0, 1.1, 0)
+	var mouth := hall.hand.global_position + Vector3(0, 0.6, -0.8)
+	_go_view(1.0, 2.4)
 	for k in kinds:
 		var d := Die.create(k)
 		add_child(d)
@@ -422,7 +439,7 @@ func throw_bag() -> void:
 		d.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
 		# Zufallsziel auf der Insel, ballistisch berechnet: reiner Zufall, echte Flugbahn
 		var target := Vector3(randf_range(-5.5, 4.5), 1.0, randf_range(-4.5, 5.0))
-		var flight := randf_range(0.75, 1.0)
+		var flight := randf_range(1.05, 1.35)
 		var g := 28.0
 		var v := (target - d.global_position) / flight + Vector3(0, 0.5 * g * flight, 0)
 		d.linear_velocity = v + Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1))
@@ -430,9 +447,9 @@ func throw_bag() -> void:
 		d.settled.connect(_on_settled)
 		d.impact.connect(_on_impact)
 		dice.append(d)
-		await get_tree().create_timer(0.07, false).timeout
-	var back := create_tween()
-	back.tween_property(bag, "rotation:x", base_rot.x, 0.5).set_trans(Tween.TRANS_SINE)
+		await get_tree().create_timer(0.025, false).timeout
+	await tw.finished
+	hall.rest_motion()
 
 
 func _on_settled(d: Die) -> void:
@@ -484,6 +501,11 @@ func _report() -> void:
 		lines += "[cell expand=1]%s%s[/cell][cell][b]%s[/b][/cell]" % [d.display_name, note, "–" if d.in_water else str(d.value)]
 	lines += "[cell expand=1][b]Summe[/b][/cell][cell][b]%d[/b][/cell][/table]" % sum
 	ui_result.text = lines
+	banner.text = "Der Kampf beginnt"
+	var bt := create_tween()
+	bt.tween_property(banner, "modulate:a", 1.0, 0.6)
+	bt.tween_interval(1.8)
+	bt.tween_property(banner, "modulate:a", 0.0, 0.8)
 	if foes.all(func(f: Node3D) -> bool: return f.get_meta("down") > 0.0):
 		await get_tree().create_timer(1.5).timeout
 		_spawn_foes()
@@ -501,7 +523,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			dist_target = maxf(14.0, dist_target - 2.0)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
 			dist_target = minf(55.0, dist_target + 2.0)
-	elif e is InputEventMouseMotion and dragging:
+	elif e is InputEventMouseMotion and dragging and view > 0.99:
 		yaw -= e.relative.x * 0.006
 		pitch = clampf(pitch - e.relative.y * 0.004, -1.35, -0.35)
 
@@ -532,6 +554,7 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	t += delta
 	_update_camera(minf(1.0, delta * 6.0))
+	hall.animate(t)
 	rune_flash = maxf(0.0, rune_flash - delta * 0.8)
 	rune_mat.albedo_color = Color("3fa9f5").lerp(Color("f0c46a"), rune_flash)
 	rune_light.light_energy = 0.6 + sin(t * 2.0) * 0.1 + rune_flash * 3.0

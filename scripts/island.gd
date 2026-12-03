@@ -181,6 +181,7 @@ void vertex() {
 	VERTEX.y += sin(w.x * 0.55 + TIME * 1.1) * 0.035 + cos(w.z * 0.48 + TIME * 0.9) * 0.035;
 }
 void fragment() {
+	if (length(wpos) > 17.9) discard;
 	vec2 uv = wpos / size + 0.5;
 	float n = texture(near_land, uv).r;
 	vec3 col = mix(deep.rgb, shallow.rgb, smoothstep(0.05, 0.85, n));
