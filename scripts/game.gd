@@ -14,13 +14,17 @@ const DIE_INFO := {
 	"d8": {"name": "Schildrune", "text": "eigene Krieger im Umkreis erhalten einen Schild", "color": Color("e0685a")},
 	"bone": {"name": "Fluchknochen", "text": "verletzt Feinde im Umkreis", "color": Color("efe6d2")},
 }
+const SEASONS := [
+	{"name": "Frühling", "buff": "Erwachen: deine Krieger heilen 5 Leben", "debuff": "Schlamm: Würfel wirken in kleinerem Umkreis",
+		"field": Color("cfe3a4"), "sun": Color("fff1d0"), "energy": 1.7, "amb": Color(1.0, 1.0, 1.0)},
+	{"name": "Sommer", "buff": "Kampfeslust: deine Krieger schlagen 25 % härter", "debuff": "Heerzug: zwei Feinde mehr",
+		"field": Color("dcc592"), "sun": Color("ffd699"), "energy": 2.0, "amb": Color(1.08, 1.0, 0.88)},
+	{"name": "Winter", "buff": "Frost: Fluchknochen treffen doppelt", "debuff": "Kälte: deine Krieger schlagen langsamer",
+		"field": Color("f1f5fb"), "sun": Color("cfe0ff"), "energy": 1.25, "amb": Color(0.8, 0.92, 1.25)},
+]
 const WARBAND := ["warrior", "warrior", "warrior", "spearman", "spearman", "archer", "archer", "mage"]
 const MELEE := ["warrior", "spearman", "saxon", "brute"]
-const WAVES := [
-	["saxon", "saxon", "saxon", "saxon", "saxon"],
-	["saxon", "saxon", "saxon", "saxon", "saxon", "brute"],
-	["saxon", "saxon", "saxon", "saxon", "saxon", "brute", "brute"],
-]
+const SPOTS := 3
 const ARENA_R := 3.3 # Runenkreis um den Kampfbereich, zugleich Wand für die Würfel
 const ZONE_R := 1.05 # Wirkradius eines gelandeten Würfels
 const CELL := 0.62 # Rastermaß für die Aufstellung
@@ -30,7 +34,11 @@ const GOLD := Color("f0c46a")
 const BONE := Color("f2ecdf")
 
 var state := S.HUB
-var wave_i := 0
+var wave_i := 0 # Ort auf der Karte
+var season_i := 0
+var amb_tint := Color(1, 1, 1)
+var snow: CPUParticles3D
+var ui_season: Label
 var env: Environment
 var hall: OdinHall
 var map: BattleMap
@@ -65,7 +73,7 @@ var zone_tex: ImageTexture
 var field_tex: ImageTexture
 var arena := {}
 var cells: Array[Dictionary] = []
-var zones: Array[Decal] = []
+var zones: Array[MeshInstance3D] = []
 var hover_cell := -1
 var sel_cell := -1
 var throw_log: Array[String] = []
@@ -91,6 +99,7 @@ var t := 0.0
 
 # Testhilfen (Kommandozeile)
 var auto := false
+var state_count := {}
 var auto_t := 0.0
 var verbose := false
 var quit_at_end := false
@@ -120,10 +129,11 @@ func _ready() -> void:
 	_build_ui()
 	ring_tex = _make_ring_texture()
 	hand_tex = _make_hand_texture()
+	ring_tex = _white(ring_tex)
 	var zi := Image.create(128, 128, false, Image.FORMAT_RGBA8)
 	zi.fill(Color(0, 0, 0, 0))
 	_ring(zi, Vector2(64, 64), 58.0, 2.2)
-	zone_tex = ImageTexture.create_from_image(zi)
+	zone_tex = _white(ImageTexture.create_from_image(zi))
 	var fi := Image.create(128, 128, false, Image.FORMAT_RGBA8)
 	for x in 128:
 		for y in 128:
@@ -251,21 +261,105 @@ func _spawn_all() -> void:
 	for i in WARBAND.size():
 		var u := _spawn(WARBAND[i], 0, _slot(i, leader_s), atan2(d0.x, d0.z))
 		u.set_meta("slot", i)
-	# Die Gegner stehen schon in ihrer Hälfte des späteren Runenkreises
-	for w in WAVES.size():
-		var c: Vector3 = map.wave_spots[w]
-		var dir := _path_dir(wave_s[w])
-		var side := Vector3(-dir.z, 0, dir.x)
-		var list: Array = WAVES[w]
-		for i in list.size():
-			var pos := c + dir * 1.2
-			for attempt in 20:
-				var cand := c + dir * randf_range(0.7, 2.6) + side * randf_range(-2.2, 2.2)
-				if cand.distance_to(c) < ARENA_R - 0.4 and map.is_walkable(cand.x, cand.z):
-					pos = cand
-					break
-			var u := _spawn(list[i], 1, pos, atan2(-dir.x, -dir.z))
-			u.set_meta("wave", w)
+	# Die Gegner des Frühlings stehen schon an ihren Plätzen
+	for w in SPOTS:
+		_spawn_foes(w, 0)
+
+
+func _fight_id() -> int:
+	return wave_i * 3 + season_i
+
+
+func _spawn_foes(spot: int, season: int) -> void:
+	var c: Vector3 = map.wave_spots[spot]
+	var dir := _path_dir(wave_s[spot])
+	var side := Vector3(-dir.z, 0, dir.x)
+	var list: Array[String] = []
+	for i in 3 + spot + (2 if season == 1 else 0):
+		list.append("saxon")
+	if season == 2:
+		list.append("brute")
+	for kind in list:
+		var pos := c + dir * 1.2
+		for attempt in 20:
+			var cand := c + dir * randf_range(0.7, 2.6) + side * randf_range(-2.2, 2.2)
+			if cand.distance_to(c) < ARENA_R - 0.6 and map.is_walkable(cand.x, cand.z):
+				pos = cand
+				break
+		var u := _spawn(kind, 1, pos, atan2(-dir.x, -dir.z))
+		u.set_meta("wave", spot * 3 + season)
+		if season > 0:
+			# Neue Feinde erscheinen mit einem kurzen Aufleuchten
+			u.flash = 1.0
+			_chips(pos + Vector3(0, 0.3, 0), Color("d2362b"), 6)
+
+
+func _start_season() -> void:
+	## Wetter, Licht und Wirkung der Jahreszeit
+	var s: Dictionary = SEASONS[season_i]
+	if map.sun:
+		var tw := create_tween()
+		tw.tween_property(map.sun, "light_color", s.sun, 1.2)
+		tw.parallel().tween_property(map.sun, "light_energy", s.energy, 1.2)
+		tw.parallel().tween_property(self, "amb_tint", s.amb, 1.2)
+	if not arena.is_empty():
+		var fm: StandardMaterial3D = (arena.field as MeshInstance3D).material_override
+		var col: Color = s.field
+		create_tween().tween_property(fm, "albedo_color", Color(col.r, col.g, col.b, 0.85 if season_i == 2 else 0.62), 1.2)
+		if season_i == 2:
+			if snow == null:
+				snow = CPUParticles3D.new()
+				snow.amount = 220
+				snow.lifetime = 4.5
+				snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+				snow.emission_box_extents = Vector3(6.5, 0.2, 6.5)
+				snow.direction = Vector3(0.3, -1, 0.1)
+				snow.spread = 12.0
+				snow.gravity = Vector3.ZERO
+				snow.initial_velocity_min = 1.2
+				snow.initial_velocity_max = 1.9
+				var q := QuadMesh.new()
+				q.size = Vector2(0.07, 0.07)
+				var qm := StandardMaterial3D.new()
+				qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+				qm.albedo_color = Color(1, 1, 1, 0.9)
+				qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				q.material = qm
+				snow.mesh = q
+				add_child(snow)
+			var ac: Vector3 = arena.center
+			snow.position = _ground(ac) + Vector3(0, 6.0, 0)
+			snow.emitting = true
+		elif snow:
+			snow.emitting = false
+	if season_i == 0:
+		for u in _allies():
+			u.hp = mini(u.max_hp, u.hp + 5)
+	_refresh_hud()
+
+
+func _next_season() -> void:
+	## Am selben Ort wechselt die Jahreszeit im Zeitraffer, neue Feinde rücken an
+	_clear_round()
+	for u in _allies():
+		u.set_mode("idle")
+		u.reset_buffs()
+	season_i += 1
+	throw_log.clear()
+	ui_log.text = ""
+	_set_state(S.AFTER)
+	_banner(SEASONS[season_i].name)
+	_start_season()
+	await get_tree().create_timer(1.6).timeout
+	_spawn_foes(wave_i, season_i)
+	_set_state(S.ARENA)
+	var c: Vector3 = arena.center
+	var dir: Vector3 = arena.dir
+	var side: Vector3 = arena.side
+	_build_cells(c, dir, side)
+	await get_tree().create_timer(0.8).timeout
+	_set_state(S.PLACE)
 
 
 func _allies() -> Array[Unit]:
@@ -301,6 +395,7 @@ func _on_hit(u: Unit, target: Unit, _dmg: int) -> void:
 
 func _set_state(s: int) -> void:
 	state = s
+	state_count[s] = int(state_count.get(s, 0)) + 1
 	if verbose:
 		print("STATE ", S.keys()[s], " wave=", wave_i, " allies=", _allies().size(), " foes=", _foes().size(), " t=", snappedf(t, 0.1))
 	ui_title.visible = s == S.HUB
@@ -329,8 +424,12 @@ func _refresh_hud() -> void:
 	if state == S.HUB:
 		ui_prompt.text = "Klicke auf die Schale" if _bag_total() == BAG_SIZE else "Wähle %d Würfel für diese Karte" % BAG_SIZE
 		return
-	ui_wave.text = "DER WEG IST FREI" if state in [S.GOAL, S.VICTORY] else "KAMPF  %d  VON  %d" % [mini(wave_i + 1, WAVES.size()), WAVES.size()]
+	ui_wave.text = "DER WEG IST FREI" if state in [S.GOAL, S.VICTORY] else "ORT  %d  VON  %d   ·   %s" % [mini(wave_i + 1, SPOTS), SPOTS, String(SEASONS[season_i].name).to_upper()]
 	ui_count.text = "%d Krieger" % _allies().size()
+	var in_arena := not arena.is_empty()
+	ui_season.visible = in_arena
+	if in_arena:
+		ui_season.text = "+  %s\n−  %s" % [SEASONS[season_i].buff, SEASONS[season_i].debuff]
 
 
 func _press() -> void:
@@ -379,28 +478,13 @@ func _open_arena() -> void:
 	var c: Vector3 = map.wave_spots[wave_i]
 	var dir := _path_dir(wave_s[wave_i])
 	var side := Vector3(-dir.z, 0, dir.x)
-	# Runenkreis um den Kampfbereich
-	var ring := Decal.new()
-	ring.size = Vector3(ARENA_R * 2.0, 4.0, ARENA_R * 2.0)
-	ring.texture_albedo = ring_tex
-	ring.texture_emission = ring_tex
-	ring.modulate = GOLD
-	ring.emission_energy = 2.2
-	ring.albedo_mix = 0.9
-	ring.cull_mask = 4
-	ring.position = _ground(c)
-	ring.scale = Vector3.ONE * 0.05
-	add_child(ring)
+	# Kampffeld und Runenkreis liegen als leuchtende Flächen auf dem Boden
+	var field := _mark(field_tex, ARENA_R, SEASONS[0].field, c, 0.06)
+	_fade(field, 0.62, 0.8)
+	var ring := _mark(ring_tex, ARENA_R, Color(1.8, 1.4, 0.7), c, 0.1)
+	ring.scale = Vector3(0.05, 1, 0.05)
 	ring.create_tween().tween_property(ring, "scale", Vector3.ONE, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	var field := Decal.new()
-	field.size = Vector3(ARENA_R * 2.0, 4.0, ARENA_R * 2.0)
-	field.texture_albedo = field_tex
-	field.modulate = Color("d8c39a")
-	field.albedo_mix = 0.0
-	field.cull_mask = 4
-	field.position = _ground(c)
-	add_child(field)
-	field.create_tween().tween_property(field, "albedo_mix", 0.55, 0.8)
+	_fade(ring, 1.0, 0.3)
 	_sound(2, 0.6, 1.4)
 	# Unsichtbare Wand: hält die Würfel im Kreis
 	var wall := StaticBody3D.new()
@@ -421,6 +505,8 @@ func _open_arena() -> void:
 	wall.position = _ground(c)
 	add_child(wall)
 	arena = {"center": c, "dir": dir, "side": side, "ring": ring, "wall": wall, "field": field}
+	season_i = 0
+	_start_season()
 	_build_cells(c, dir, side)
 	await get_tree().create_timer(0.9).timeout
 	_set_state(S.PLACE)
@@ -594,47 +680,97 @@ func _cast_dice() -> void:
 
 func _begin_fight() -> void:
 	for u in _allies():
+		if season_i == 1:
+			u.atk_mult *= 1.25
+		elif season_i == 2:
+			u.cd *= 1.2
 		u.set_mode("fight")
-	for u in _foes(wave_i):
+	for u in _foes(_fight_id()):
 		u.set_mode("fight")
 	_set_state(S.FIGHT)
 
 
-func _close_arena() -> void:
-	if arena.is_empty():
-		return
-	var ring: Decal = arena.ring
-	var tw := ring.create_tween()
-	tw.tween_property(ring, "emission_energy", 0.0, 0.8)
-	tw.parallel().tween_property(ring, "albedo_mix", 0.0, 0.8)
-	tw.tween_callback(ring.queue_free)
-	(arena.wall as StaticBody3D).queue_free()
-	var field: Decal = arena.field
-	var ft := field.create_tween()
-	ft.tween_property(field, "albedo_mix", 0.0, 0.8)
-	ft.tween_callback(field.queue_free)
+func _clear_round() -> void:
+	## Räumt auf, was nur für einen Kampf gilt: Raster, Würfelzeichen, Würfel
 	for c in cells:
 		(c.node as MeshInstance3D).queue_free()
 	cells.clear()
 	for z in zones:
 		if is_instance_valid(z):
-			var zt := z.create_tween()
-			zt.tween_property(z, "emission_energy", 0.0, 0.6)
-			zt.parallel().tween_property(z, "albedo_mix", 0.0, 0.6)
-			zt.tween_callback(z.queue_free)
+			_fade(z, 0.0, 0.6, true)
 	zones.clear()
 	_clear_dice()
+
+
+func _close_arena() -> void:
+	if arena.is_empty():
+		return
+	_clear_round()
+	_fade(arena.ring, 0.0, 0.8, true)
+	_fade(arena.field, 0.0, 0.8, true)
+	(arena.wall as StaticBody3D).queue_free()
+	if snow:
+		snow.emitting = false
 	arena = {}
 
 
+func _mark(tex: Texture2D, radius: float, col: Color, pos: Vector3, lift: float) -> MeshInstance3D:
+	## Eine Fläche, die sich dem Gelände anschmiegt und eine Textur zeigt (Runenkreis, Kampffeld, Würfelzeichen)
+	var n := 18
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := _ground(pos)
+	var pts: Array[Vector3] = []
+	for j in n + 1:
+		for i in n + 1:
+			var x := lerpf(-radius, radius, float(i) / n)
+			var z := lerpf(-radius, radius, float(j) / n)
+			var h := maxf(map.height_at(base.x + x, base.z + z), 0.0)
+			pts.append(Vector3(x, h - base.y + lift, z))
+	for j in n:
+		for i in n:
+			for k: Vector2i in [Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i, j + 1), Vector2i(i + 1, j), Vector2i(i + 1, j + 1), Vector2i(i, j + 1)]:
+				st.set_uv(Vector2(float(k.x) / n, float(k.y) / n))
+				st.add_vertex(pts[k.y * (n + 1) + k.x])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = tex
+	m.albedo_color = Color(col.r, col.g, col.b, 0.0)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = base
+	add_child(mi)
+	return mi
+
+
+func _fade(mi: MeshInstance3D, alpha: float, secs: float, free := false) -> void:
+	var tw := mi.create_tween()
+	tw.tween_property(mi.material_override, "albedo_color:a", alpha, secs)
+	if free:
+		tw.tween_callback(mi.queue_free)
+
+
 func _wave_cleared() -> void:
+	if season_i < 2:
+		_next_season()
+		return
 	_close_arena()
+	season_i = 0
+	if map.sun:
+		var back := create_tween()
+		back.tween_property(map.sun, "light_color", SEASONS[0].sun, 1.5)
+		back.parallel().tween_property(map.sun, "light_energy", 1.75, 1.5)
+		back.parallel().tween_property(self, "amb_tint", Color(1, 1, 1), 1.5)
 	for u in _allies():
 		u.set_mode("idle")
 		u.reset_buffs()
 	wave_i += 1
 	leader_s = _path_s_of(_centroid(_allies()))
-	if wave_i >= WAVES.size():
+	if wave_i >= SPOTS:
 		_banner("Der Weg ist frei")
 		leader_target = path_len
 		march_t = 0.0
@@ -642,7 +778,7 @@ func _wave_cleared() -> void:
 			u.set_mode("march")
 		_set_state(S.GOAL)
 		return
-	_banner("Kampf %d gewonnen" % wave_i)
+	_banner("Ort %d bezwungen" % wave_i)
 	_set_state(S.AFTER)
 	await get_tree().create_timer(2.0).timeout
 	_begin_march()
@@ -706,8 +842,10 @@ func _on_die_settled(d: Die) -> void:
 		_show_log()
 		return
 	# Jede Würfelart wirkt anders, immer dort, wo sie liegen bleibt
-	var friends := _near(_allies(), p, ZONE_R)
-	var foes := _near(_foes(wave_i), p, ZONE_R + 0.1)
+	var zr := ZONE_R * (0.75 if season_i == 0 else 1.0)
+	var curse := 4 if season_i == 2 else 2
+	var friends := _near(_allies(), p, zr)
+	var foes := _near(_foes(_fight_id()), p, zr + 0.1)
 	var text := ""
 	var count := friends.size()
 	match d.kind:
@@ -731,9 +869,9 @@ func _on_die_settled(d: Die) -> void:
 		"bone":
 			count = foes.size()
 			for u in foes:
-				u.take_hit(d.value * 2, p, 1.5)
-			text = "Fluch %d" % (d.value * 2)
-	_add_zone(p, col)
+				u.take_hit(d.value * curse, p, 1.5)
+			text = "Fluch %d" % (d.value * curse)
+	_add_zone(p, col, zr)
 	_pop(p + Vector3(0, 0.95, 0), text, col, 0.62, 2.8)
 	var who := "Feinde" if d.kind == "bone" else "Krieger"
 	var tail := "für %d %s" % [count, who] if count > 0 else "[color=#8fa3b8]trifft niemanden[/color]"
@@ -756,19 +894,11 @@ func _show_log() -> void:
 	ui_log.text = "[color=#b9b2a3]ODINS WURF[/color]\n" + "\n".join(throw_log)
 
 
-func _add_zone(p: Vector3, col: Color) -> void:
-	var dec := Decal.new()
-	dec.size = Vector3(ZONE_R * 2.0, 3.0, ZONE_R * 2.0)
-	dec.texture_albedo = zone_tex
-	dec.texture_emission = zone_tex
-	dec.modulate = col
-	dec.emission_energy = 1.5
-	dec.albedo_mix = 0.9
-	dec.cull_mask = 4
-	dec.position = _ground(p)
-	dec.scale = Vector3.ONE * 0.2
-	add_child(dec)
+func _add_zone(p: Vector3, col: Color, r: float) -> void:
+	var dec := _mark(zone_tex, r, Color(col.r * 1.6, col.g * 1.6, col.b * 1.6), p, 0.13)
+	dec.scale = Vector3(0.2, 1, 0.2)
 	dec.create_tween().tween_property(dec, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_fade(dec, 0.9, 0.2)
 	zones.append(dec)
 
 
@@ -817,6 +947,14 @@ func _dot(img: Image, p: Vector2, w: float) -> void:
 			var al := clampf(w - Vector2(x, y).distance_to(p) + 0.5, 0.0, 1.0)
 			if al > img.get_pixel(x, y).a:
 				img.set_pixel(x, y, Color(al, al, al, al))
+
+
+func _white(tex: ImageTexture) -> ImageTexture:
+	var img := tex.get_image()
+	for x in img.get_width():
+		for y in img.get_height():
+			img.set_pixel(x, y, Color(1, 1, 1, img.get_pixel(x, y).a))
+	return ImageTexture.create_from_image(img)
 
 
 func _make_hand_texture() -> ImageTexture:
@@ -949,7 +1087,7 @@ func _update_camera(k: float) -> void:
 	cam.global_transform = Transform3D(Basis.looking_at(-dir, Vector3.UP), follow + dir * dist)
 	cam.fov = 14.0
 	env.volumetric_fog_density = 0.0
-	env.ambient_light_color = map.AMBIENT_COLOR
+	env.ambient_light_color = map.AMBIENT_COLOR * amb_tint
 	env.ambient_light_energy = map.AMBIENT_ENERGY
 	ca.dof_blur_amount = 0.0
 
@@ -1056,6 +1194,11 @@ func _build_ui() -> void:
 	ui_wave.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	ui_wave.offset_top = 28
 	hud.add_child(ui_wave)
+	ui_season = _label("", font_text, 18, Color("d9d2c2"))
+	ui_season.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	ui_season.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ui_season.offset_top = 60
+	hud.add_child(ui_season)
 	ui_count = _label("", font_text, 22, Color("cfc7b6"))
 	ui_count.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	ui_count.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -1232,7 +1375,7 @@ func _physics_process(delta: float) -> void:
 				_close_arena()
 				_banner("Dein Volk ist gefallen")
 				_set_state(S.DEFEAT)
-			elif _foes(wave_i).is_empty():
+			elif _foes(_fight_id()).is_empty():
 				_wave_cleared()
 	if state != S.HUB and Engine.get_physics_frames() % 20 == 0:
 		_refresh_hud()
@@ -1267,6 +1410,7 @@ func _read_args() -> void:
 	var shot := ""
 	var secs := 1.0
 	var wait_state := ""
+	var skip := 0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			shot = a.substr(7)
@@ -1274,6 +1418,8 @@ func _read_args() -> void:
 			secs = float(a.substr(12))
 		elif a.begins_with("--shot-state="):
 			wait_state = a.substr(13)
+		elif a.begins_with("--shot-skip="):
+			skip = int(a.substr(12))
 		elif a.begins_with("--speed="):
 			Engine.time_scale = float(a.substr(8))
 		elif a == "--auto":
@@ -1285,7 +1431,7 @@ func _read_args() -> void:
 	if shot != "":
 		if wait_state != "":
 			var want: int = S.keys().find(wait_state)
-			while state != want:
+			while state != want or int(state_count.get(want, 0)) <= skip:
 				await get_tree().process_frame
 			if wait_state == "PLACE":
 				auto = false
