@@ -1,0 +1,548 @@
+extends Node3D
+## Würfel-Labor: Insel, Kamera, Beutelwurf, Auswertung, Klang.
+
+const SETS := {
+	"Beutel (gemischt)": ["d6", "d6", "d8", "d4", "bone", "bone"],
+	"Sechs W6": ["d6", "d6", "d6", "d6", "d6", "d6"],
+	"Chaos (14 Stück)": ["d6", "d6", "d6", "d6", "d8", "d8", "d8", "d4", "d4", "d4", "bone", "bone", "bone", "bone"],
+}
+
+var island: Island
+var cam: Camera3D
+var yaw := -0.75
+var pitch := -0.82
+var dist := 30.0
+var dist_target := 30.0
+var focus := Vector3(0, 0.6, 0)
+var dragging := false
+
+var dice: Array[Die] = []
+var throwing := false
+var bag: Node3D
+var bag_pos := Vector3(-11, 8.5, 10)
+var foes: Array[Node3D] = []
+var allies: Array[Node3D] = []
+var labels: Array[Label3D] = []
+
+var ui_result: RichTextLabel
+var ui_magnet: CheckBox
+var ui_slowmo: CheckBox
+var ui_set: OptionButton
+var click_streams: Array[AudioStreamWAV] = []
+var players: Array[AudioStreamPlayer] = []
+var rune_mat: StandardMaterial3D
+var rune_light: OmniLight3D
+var rune_flash := 0.0
+var t := 0.0
+
+
+func _ready() -> void:
+	randomize()
+	_build_environment()
+	island = Island.new()
+	add_child(island)
+	island.build()
+	rune_mat = (island.get_node("RuneCircle") as MeshInstance3D).material_override
+	rune_light = island.get_node("RuneLight")
+	_build_troops()
+	_build_longship()
+	_build_bag()
+	_build_camera()
+	_build_sound()
+	_build_ui()
+	await get_tree().create_timer(0.6).timeout
+	throw_bag()
+
+
+# ---------------------------------------------------------------- Welt
+
+func _build_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("cfd9d6")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("a9b8c8")
+	env.ambient_light_energy = 0.4
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.92
+	env.fog_enabled = true
+	env.fog_light_color = Color("cfd9d6")
+	env.fog_density = 0.0035
+	env.fog_sky_affect = 1.0
+	env.glow_enabled = false
+	env.glow_intensity = 0.35
+	env.glow_bloom = 0.04
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.04
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color("ffe2b8")
+	sun.light_energy = 1.15
+	sun.shadow_enabled = true
+	sun.shadow_blur = 1.4
+	sun.directional_shadow_max_distance = 60.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.rotation_degrees = Vector3(-48, -38, 0)
+	add_child(sun)
+	var fill := DirectionalLight3D.new()
+	fill.light_color = Color("9fb6d6")
+	fill.light_energy = 0.25
+	fill.rotation_degrees = Vector3(-30, 140, 0)
+	add_child(fill)
+
+
+func _mat(c: String, rough := 0.9) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(c)
+	m.roughness = rough
+	return m
+
+
+func _warrior(pos: Vector3, team: int, face: float) -> Node3D:
+	var g := Node3D.new()
+	g.position = pos
+	g.rotation.y = face
+	add_child(g)
+	var tunic := _mat("8e2f2a" if team == 1 else "2e5d7a")
+	var parts := [
+		[_cyl(0.13, 0.19, 0.46, 7), tunic, Vector3(0, 0.23, 0), Vector3.ZERO],
+		[_sphere(0.12), _mat("e8c3a0"), Vector3(0, 0.56, 0), Vector3.ZERO],
+		[_cyl(0.0, 0.14, 0.16, 7), _mat("9aa3ab", 0.5), Vector3(0, 0.66, 0), Vector3.ZERO],
+		[_cyl(0.2, 0.2, 0.04, 10), _mat("2b2b2b" if team == 1 else "e9dfc8"), Vector3(0, 0.3, 0.2), Vector3(PI / 2, 0, 0)],
+		[_cyl(0.015, 0.015, 1.1, 4), _mat("6b4a33"), Vector3(0.2, 0.5, 0), Vector3.ZERO],
+	]
+	for p in parts:
+		var mi := MeshInstance3D.new()
+		mi.mesh = p[0]
+		mi.material_override = p[1]
+		mi.position = p[2]
+		mi.rotation = p[3]
+		g.add_child(mi)
+	g.set_meta("phase", randf() * TAU)
+	g.set_meta("face", face)
+	g.set_meta("down", 0.0)
+	return g
+
+
+func _cyl(top: float, bottom: float, h: float, seg: int) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = top
+	c.bottom_radius = bottom
+	c.height = h
+	c.radial_segments = seg
+	c.rings = 1
+	return c
+
+
+func _sphere(r: float) -> SphereMesh:
+	var s := SphereMesh.new()
+	s.radius = r
+	s.height = r * 2
+	s.radial_segments = 8
+	s.rings = 5
+	return s
+
+
+func _build_troops() -> void:
+	for r in 3:
+		for c in 4:
+			allies.append(_warrior(island.ally_spot + Vector3(-0.9 + c * 0.55 + r * 0.15, 0, -0.6 + r * 0.55), 0, -2.4))
+	_spawn_foes()
+
+
+func _spawn_foes() -> void:
+	for f in foes:
+		f.queue_free()
+	foes.clear()
+	for r in 3:
+		for c in 4:
+			foes.append(_warrior(island.foe_spot + Vector3(-0.9 + c * 0.6 + randf_range(-0.1, 0.1), 0, -0.5 + r * 0.6), 1, 0.4))
+
+
+func _build_longship() -> void:
+	var g := Node3D.new()
+	g.position = island.foe_spot + Vector3(-1.5, -0.3, -4.2)
+	g.rotation.y = 0.35
+	add_child(g)
+	var hull := BoxMesh.new()
+	hull.size = Vector3(4.4, 0.55, 1.2)
+	hull.subdivide_width = 8
+	var arr := hull.get_mesh_arrays()
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	for i in verts.size():
+		var v := verts[i]
+		var k := absf(v.x) / 2.2
+		v.z *= 1.0 - k * k * 0.85
+		v.y += k * k * 0.55
+		verts[i] = v
+	arr[Mesh.ARRAY_VERTEX] = verts
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var hm := MeshInstance3D.new()
+	hm.mesh = m
+	hm.material_override = _mat("5b3b24")
+	g.add_child(hm)
+	var mast := MeshInstance3D.new()
+	mast.mesh = _cyl(0.05, 0.05, 2.6, 5)
+	mast.material_override = _mat("6b4a33")
+	mast.position.y = 1.4
+	g.add_child(mast)
+	var sail := MeshInstance3D.new()
+	var sm := QuadMesh.new()
+	sm.size = Vector2(1.9, 1.4)
+	sail.mesh = sm
+	var smat := _mat("b23a2e")
+	smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	sail.material_override = smat
+	sail.position.y = 1.85
+	sail.rotation.y = PI / 2
+	g.add_child(sail)
+	for i in range(-2, 3):
+		var sh := MeshInstance3D.new()
+		sh.mesh = _cyl(0.17, 0.17, 0.03, 10)
+		sh.material_override = _mat("e9dfc8" if i % 2 else "2e5d7a")
+		sh.position = Vector3(i * 0.62, 0.35, 0.5)
+		sh.rotation.x = PI / 2
+		g.add_child(sh)
+
+
+func _build_bag() -> void:
+	# Odins Beutel schwebt am Inselrand und schüttet die Würfel aus
+	bag = Node3D.new()
+	bag.position = bag_pos
+	add_child(bag)
+	var leather := _mat("6e4a2e")
+	var body := MeshInstance3D.new()
+	var s := SphereMesh.new()
+	s.radius = 0.8
+	s.height = 1.5
+	s.radial_segments = 10
+	s.rings = 6
+	body.mesh = s
+	body.material_override = leather
+	bag.add_child(body)
+	var neck := MeshInstance3D.new()
+	neck.mesh = _cyl(0.32, 0.25, 0.45, 10)
+	neck.material_override = leather
+	neck.position.y = 0.85
+	bag.add_child(neck)
+	var cord := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = 0.26
+	tor.outer_radius = 0.33
+	cord.mesh = tor
+	cord.material_override = _mat("c9a25a")
+	cord.position.y = 0.78
+	bag.add_child(cord)
+	bag.look_at(Vector3(0, bag_pos.y + 3, 0), Vector3.UP)
+	bag.rotate_object_local(Vector3.RIGHT, -0.4)
+
+
+func _build_camera() -> void:
+	cam = Camera3D.new()
+	cam.fov = 32
+	cam.far = 300
+	add_child(cam)
+	_update_camera(1.0)
+
+
+func _update_camera(k: float) -> void:
+	dist = lerpf(dist, dist_target, k)
+	var dir := Vector3(0, 0, 1).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
+	cam.position = focus + dir * dist
+	cam.look_at(focus, Vector3.UP)
+
+
+# ---------------------------------------------------------------- Klang
+
+func _build_sound() -> void:
+	# Kurze Holz-/Knochen-Klacks, zur Laufzeit erzeugt
+	for f in [1650.0, 2300.0, 1150.0]:
+		var rate := 22050
+		var n := int(rate * 0.07)
+		var data := PackedByteArray()
+		data.resize(n * 2)
+		for i in n:
+			var tt := float(i) / rate
+			var env := exp(-tt * 75.0)
+			var s := (sin(TAU * f * tt) * 0.55 + sin(TAU * f * 2.71 * tt) * 0.2 + randf_range(-1, 1) * 0.35 * exp(-tt * 260.0)) * env
+			data.encode_s16(i * 2, int(clampf(s, -1, 1) * 30000))
+		var w := AudioStreamWAV.new()
+		w.format = AudioStreamWAV.FORMAT_16_BITS
+		w.mix_rate = rate
+		w.data = data
+		click_streams.append(w)
+	for i in 8:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		players.append(p)
+
+
+func _on_impact(d: Die, strength: float) -> void:
+	for p in players:
+		if not p.playing:
+			var idx := 2 if d.kind == "bone" else (1 if d.kind == "d8" or d.kind == "d4" else 0)
+			p.stream = click_streams[idx]
+			p.volume_db = linear_to_db(clampf(strength / 9.0, 0.05, 1.0)) - 4.0
+			p.pitch_scale = randf_range(0.9, 1.12)
+			p.play()
+			return
+
+
+# ---------------------------------------------------------------- Oberfläche
+
+func _panel_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.08, 0.1, 0.72)
+	sb.border_color = Color(0.94, 0.91, 0.84, 0.18)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	return sb
+
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var theme := Theme.new()
+	theme.default_font_size = 17
+	theme.set_color("font_color", "Label", Color("f2ecdf"))
+	theme.set_color("font_color", "CheckBox", Color("f2ecdf"))
+	theme.set_color("default_color", "RichTextLabel", Color("f2ecdf"))
+
+	var title := PanelContainer.new()
+	title.theme = theme
+	title.add_theme_stylebox_override("panel", _panel_style())
+	title.position = Vector2(24, 20)
+	layer.add_child(title)
+	var tv := VBoxContainer.new()
+	title.add_child(tv)
+	var h := Label.new()
+	h.text = "RUNE BLÓT"
+	h.add_theme_font_size_override("font_size", 34)
+	tv.add_child(h)
+	var sub := Label.new()
+	sub.text = "Würfel-Labor · Godot 4.7 + Jolt-Physik\nZiehen dreht die Insel, Mausrad zoomt."
+	sub.add_theme_color_override("font_color", Color("cfc7b6"))
+	tv.add_child(sub)
+
+	var bar := PanelContainer.new()
+	bar.theme = theme
+	bar.add_theme_stylebox_override("panel", _panel_style())
+	bar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bar.offset_right = -24
+	bar.offset_bottom = -20
+	layer.add_child(bar)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 14)
+	bar.add_child(hb)
+	ui_set = OptionButton.new()
+	for k in SETS.keys():
+		ui_set.add_item(k)
+	hb.add_child(ui_set)
+	ui_magnet = CheckBox.new()
+	ui_magnet.text = "Runenmagnet"
+	ui_magnet.button_pressed = true
+	hb.add_child(ui_magnet)
+	ui_slowmo = CheckBox.new()
+	ui_slowmo.text = "Zeitlupe am Ende"
+	ui_slowmo.button_pressed = true
+	hb.add_child(ui_slowmo)
+	var btn := Button.new()
+	btn.text = "  Beutel ausschütten  [Leertaste]  "
+	btn.add_theme_font_size_override("font_size", 19)
+	var bs := StyleBoxFlat.new()
+	bs.bg_color = Color("f0c46a")
+	bs.set_corner_radius_all(10)
+	bs.content_margin_top = 10
+	bs.content_margin_bottom = 10
+	btn.add_theme_stylebox_override("normal", bs)
+	var bsh := bs.duplicate() as StyleBoxFlat
+	bsh.bg_color = Color("f6d488")
+	btn.add_theme_stylebox_override("hover", bsh)
+	btn.add_theme_stylebox_override("pressed", bs)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_color_override("font_color", Color("1d1406"))
+	btn.add_theme_color_override("font_hover_color", Color("1d1406"))
+	btn.add_theme_color_override("font_pressed_color", Color("1d1406"))
+	btn.pressed.connect(throw_bag)
+	btn.focus_mode = Control.FOCUS_NONE
+	hb.add_child(btn)
+
+	var res := PanelContainer.new()
+	res.theme = theme
+	res.add_theme_stylebox_override("panel", _panel_style())
+	res.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	res.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	res.offset_left = 24
+	res.offset_bottom = -20
+	res.custom_minimum_size = Vector2(340, 0)
+	layer.add_child(res)
+	ui_result = RichTextLabel.new()
+	ui_result.bbcode_enabled = true
+	ui_result.fit_content = true
+	ui_result.scroll_active = false
+	ui_result.custom_minimum_size = Vector2(320, 0)
+	res.add_child(ui_result)
+	ui_result.text = "[color=#b9b2a3]Letzter Wurf[/color]\nNoch nichts geworfen"
+
+
+# ---------------------------------------------------------------- Wurf
+
+func throw_bag() -> void:
+	if throwing:
+		return
+	throwing = true
+	Engine.time_scale = 1.0
+	for d in dice:
+		d.queue_free()
+	dice.clear()
+	for l in labels:
+		l.queue_free()
+	labels.clear()
+	ui_result.text = "[color=#b9b2a3]Letzter Wurf[/color]\nDie Würfel fallen …"
+	var tw := create_tween()
+	var base_rot := bag.rotation
+	tw.tween_property(bag, "rotation:x", base_rot.x - 0.9, 0.25).set_trans(Tween.TRANS_BACK)
+	await tw.finished
+	var kinds: Array = SETS[ui_set.get_item_text(ui_set.selected)]
+	var mouth := bag.global_transform * Vector3(0, 1.1, 0)
+	for k in kinds:
+		var d := Die.create(k)
+		add_child(d)
+		d.global_position = mouth + Vector3(randf_range(-0.2, 0.2), randf_range(-0.1, 0.1), randf_range(-0.2, 0.2))
+		d.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		# Zufallsziel auf der Insel, ballistisch berechnet: reiner Zufall, echte Flugbahn
+		var target := Vector3(randf_range(-5.5, 4.5), 1.0, randf_range(-4.5, 5.0))
+		var flight := randf_range(0.75, 1.0)
+		var g := 28.0
+		var v := (target - d.global_position) / flight + Vector3(0, 0.5 * g * flight, 0)
+		d.linear_velocity = v + Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1))
+		d.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * randf_range(12, 26)
+		d.settled.connect(_on_settled)
+		d.impact.connect(_on_impact)
+		dice.append(d)
+		await get_tree().create_timer(0.07, false).timeout
+	var back := create_tween()
+	back.tween_property(bag, "rotation:x", base_rot.x, 0.5).set_trans(Tween.TRANS_SINE)
+
+
+func _on_settled(d: Die) -> void:
+	var p := d.global_position
+	var in_rune := not d.in_water and Vector2(p.x - island.rune_center.x, p.z - island.rune_center.z).length() < island.rune_radius
+	if in_rune:
+		d.value *= 2
+		d.set_meta("rune", true)
+		rune_flash = 1.0
+	var hit := false
+	if not d.in_water:
+		for f in foes:
+			if f.get_meta("down") == 0.0 and Vector2(f.position.x - p.x, f.position.z - p.z).length() < 1.4:
+				f.set_meta("down", 0.001)
+				hit = true
+				break
+	d.set_meta("hit", hit)
+	if not d.in_water:
+		var l := Label3D.new()
+		l.text = str(d.value)
+		l.font_size = 72
+		l.outline_size = 18
+		l.pixel_size = 0.006
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.no_depth_test = true
+		l.modulate = Color("f0c46a") if in_rune else Color("f2ecdf")
+		l.outline_modulate = Color(0.08, 0.09, 0.12, 0.9)
+		l.position = p + Vector3(0, 0.7, 0)
+		add_child(l)
+		labels.append(l)
+	if dice.all(func(x: Die) -> bool: return x.is_settled):
+		_report()
+
+
+func _report() -> void:
+	throwing = false
+	Engine.time_scale = 1.0
+	var sum := 0
+	var lines := "[color=#b9b2a3]Letzter Wurf[/color]\n[table=2]"
+	for d in dice:
+		sum += d.value
+		var note := ""
+		if d.has_meta("rune"):
+			note += " [color=#f0c46a]im Runenkreis ×2[/color]"
+		if d.get_meta("hit", false):
+			note += " · trifft"
+		if d.in_water:
+			note += " · ins Meer"
+		lines += "[cell expand=1]%s%s[/cell][cell][b]%s[/b][/cell]" % [d.display_name, note, "–" if d.in_water else str(d.value)]
+	lines += "[cell expand=1][b]Summe[/b][/cell][cell][b]%d[/b][/cell][/table]" % sum
+	ui_result.text = lines
+	if foes.all(func(f: Node3D) -> bool: return f.get_meta("down") > 0.0):
+		await get_tree().create_timer(1.5).timeout
+		_spawn_foes()
+
+
+# ---------------------------------------------------------------- Ablauf
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_SPACE:
+		throw_bag()
+	elif e is InputEventMouseButton:
+		if e.button_index == MOUSE_BUTTON_LEFT or e.button_index == MOUSE_BUTTON_RIGHT:
+			dragging = e.pressed
+		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
+			dist_target = maxf(14.0, dist_target - 2.0)
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
+			dist_target = minf(55.0, dist_target + 2.0)
+	elif e is InputEventMouseMotion and dragging:
+		yaw -= e.relative.x * 0.006
+		pitch = clampf(pitch - e.relative.y * 0.004, -1.35, -0.35)
+
+
+func _physics_process(delta: float) -> void:
+	var moving := 0
+	for d in dice:
+		if not is_instance_valid(d):
+			continue
+		d.step(delta)
+		if d.is_settled:
+			continue
+		moving += 1
+		# Runenmagnet: zieht fallende Würfel sanft zum Kreis
+		if ui_magnet.button_pressed:
+			var to := island.rune_center - d.global_position
+			var flat := Vector2(to.x, to.z)
+			var dd := flat.length()
+			if dd < 6.0 and dd > 0.05 and d.global_position.y > island.rune_center.y + 0.35:
+				var f := (1.0 - dd / 6.0) * 9.0 * d.mass
+				d.apply_central_force(Vector3(flat.x / dd, 0, flat.y / dd) * f)
+	if ui_slowmo.button_pressed and dice.size() > 1 and moving == 1 and not dice.any(func(x: Die) -> bool: return x.age < 0.8):
+		Engine.time_scale = lerpf(Engine.time_scale, 0.35, 0.08)
+	elif moving != 1:
+		Engine.time_scale = lerpf(Engine.time_scale, 1.0, 0.2)
+
+
+func _process(delta: float) -> void:
+	t += delta
+	_update_camera(minf(1.0, delta * 6.0))
+	rune_flash = maxf(0.0, rune_flash - delta * 0.8)
+	rune_mat.albedo_color = Color("3fa9f5").lerp(Color("f0c46a"), rune_flash)
+	rune_light.light_energy = 0.6 + sin(t * 2.0) * 0.1 + rune_flash * 3.0
+	for w in allies + foes:
+		var down: float = w.get_meta("down")
+		if down > 0.0:
+			down = minf(1.0, down + delta * 2.5)
+			w.set_meta("down", down)
+			w.rotation.z = down * 1.45
+		else:
+			var ph: float = w.get_meta("phase")
+			w.rotation.y = w.get_meta("face") + sin(t * 0.7 + ph) * 0.08
+	for l in labels:
+		l.position.y += sin(t * 2.0 + l.get_instance_id()) * 0.0008
