@@ -4,7 +4,9 @@ extends Node3D
 ## In der Welt zieht das Volk von Stadt zu Stadt. An drei Stellen bildet sich ein Runenkreis:
 ## aufstellen, Odins Hand wirft ihren Schatten, die Würfel fallen und wirken dort, wo sie landen.
 
-enum S { HUB, DIVE, MARCH, ARENA, PLACE, DICE, FIGHT, AFTER, GOAL, VICTORY, DEFEAT }
+signal reward_picked
+
+enum S { HUB, DIVE, MARCH, ARENA, PLACE, DICE, FIGHT, AFTER, GOAL, VICTORY, DEFEAT, REWARD }
 
 const BAG := {"d6": 3, "d4": 2, "d8": 2, "bone": 3} # Vorrat in Odins Höhle
 const BAG_SIZE := 6 # so viele Würfel dürfen mit auf die Karte
@@ -25,6 +27,19 @@ const SEASONS := [
 const WARBAND := ["warrior", "warrior", "warrior", "spearman", "spearman", "archer", "archer", "mage"]
 const MELEE := ["warrior", "spearman", "saxon", "brute"]
 const SPOTS := 3
+const REWARDS := {
+	"die_d6": {"title": "Kraftwürfel", "text": "Ein weiterer Kraftwürfel fällt ab jetzt in jedem Kampf."},
+	"die_d4": {"title": "Eilstein", "text": "Ein weiterer Eilstein fällt ab jetzt in jedem Kampf."},
+	"die_d8": {"title": "Schildrune", "text": "Eine weitere Schildrune fällt ab jetzt in jedem Kampf."},
+	"die_bone": {"title": "Fluchknochen", "text": "Ein weiterer Fluchknochen fällt ab jetzt in jedem Kampf."},
+	"unit_warrior": {"title": "Ein Krieger", "text": "Ein Schildkrieger schließt sich deinem Volk an."},
+	"unit_spearman": {"title": "Ein Speerträger", "text": "Ein Speerträger mit großer Reichweite stößt dazu."},
+	"unit_archer": {"title": "Eine Bogenschützin", "text": "Sie trifft aus der Ferne, hält aber wenig aus."},
+	"unit_mage": {"title": "Ein Runenkundiger", "text": "Seine Blitze treffen hart, aber selten."},
+	"heal": {"title": "Met und Rast", "text": "Alle deine Krieger werden vollständig geheilt."},
+	"sharpen": {"title": "Geschärfte Klingen", "text": "Alle deine Krieger richten dauerhaft 1 Schaden mehr an."},
+	"tough": {"title": "Zähes Volk", "text": "Alle deine Krieger erhalten dauerhaft 4 Leben mehr."},
+}
 const ARENA_R := 3.3 # Runenkreis um den Kampfbereich, zugleich Wand für die Würfel
 const ZONE_R := 1.05 # Wirkradius eines gelandeten Würfels
 const CELL := 0.62 # Rastermaß für die Aufstellung
@@ -39,6 +54,10 @@ var season_i := 0
 var amb_tint := Color(1, 1, 1)
 var snow: CPUParticles3D
 var ui_season: Label
+var ui_reward: Control
+var reward_keys: Array[String] = []
+var perm_atk := 0
+var perm_hp := 0
 var env: Environment
 var hall: OdinHall
 var map: BattleMap
@@ -275,9 +294,9 @@ func _spawn_foes(spot: int, season: int) -> void:
 	var dir := _path_dir(wave_s[spot])
 	var side := Vector3(-dir.z, 0, dir.x)
 	var list: Array[String] = []
-	for i in 3 + spot + (2 if season == 1 else 0):
+	for i in 3 + spot + season + (2 if season == 1 else 0):
 		list.append("saxon")
-	if season == 2:
+	for i in (1 if spot >= 1 else 0) + (1 if season == 2 else 0):
 		list.append("brute")
 	for kind in list:
 		var pos := c + dir * 1.2
@@ -690,6 +709,108 @@ func _begin_fight() -> void:
 	_set_state(S.FIGHT)
 
 
+func _show_rewards() -> void:
+	var keys: Array = REWARDS.keys()
+	keys.shuffle()
+	reward_keys.clear()
+	for k: String in keys.slice(0, 3):
+		reward_keys.append(k)
+	var root := VBoxContainer.new()
+	root.set_anchors_preset(Control.PRESET_CENTER)
+	root.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	root.grow_vertical = Control.GROW_DIRECTION_BOTH
+	root.add_theme_constant_override("separation", 22)
+	var head := _label("ODINS GABE", font_title, 40, GOLD)
+	root.add_child(head)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 22)
+	root.add_child(row)
+	for i in reward_keys.size():
+		var info: Dictionary = REWARDS[reward_keys[i]]
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(300, 190)
+		for st: String in ["normal", "hover", "pressed"]:
+			var sb := _glass()
+			if st != "normal":
+				sb.border_color = GOLD
+				sb.set_border_width_all(2)
+				sb.bg_color = Color(0.09, 0.09, 0.1, 0.86)
+			b.add_theme_stylebox_override(st, sb)
+		var v := VBoxContainer.new()
+		v.set_anchors_preset(Control.PRESET_FULL_RECT)
+		v.offset_left = 22
+		v.offset_right = -22
+		v.offset_top = 18
+		v.offset_bottom = -14
+		v.add_theme_constant_override("separation", 8)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(v)
+		var ti := _label(info.title, font_title, 24, BONE)
+		ti.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(ti)
+		var tx := _label(info.text, font_text, 19, Color("cfc7b6"))
+		tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tx.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		tx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(tx)
+		var key := _label("Taste %d" % (i + 1), font_text, 16, Color("8f897c"))
+		key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(key)
+		b.pressed.connect(_pick_reward.bind(i))
+		row.add_child(b)
+	ui_hud.get_parent().add_child(root)
+	ui_reward = root
+	root.modulate.a = 0.0
+	root.create_tween().tween_property(root, "modulate:a", 1.0, 0.35)
+	_sound(2, 0.5, 1.2)
+
+
+func _pick_reward(i: int) -> void:
+	if state != S.REWARD or ui_reward == null or i >= reward_keys.size():
+		return
+	var k := reward_keys[i]
+	var list := _allies()
+	if k.begins_with("die_"):
+		var kind := k.substr(4)
+		chosen[kind] = int(chosen[kind]) + 1
+	elif k.begins_with("unit_"):
+		var c := _centroid(list)
+		var dir: Vector3 = arena.dir if not arena.is_empty() else _path_dir(leader_s)
+		var u := _spawn(k.substr(5), 0, c - dir * 0.6, atan2(dir.x, dir.z))
+		var top := 0
+		for o in units:
+			if o.team == 0 and o != u:
+				top = maxi(top, int(o.get_meta("slot")) + 1)
+		u.set_meta("slot", top)
+		u.atk += perm_atk
+		u.max_hp += perm_hp
+		u.hp = u.max_hp
+		u.flash = 1.0
+		_chips(u.position + Vector3(0, 0.4, 0), GOLD, 10)
+	elif k == "heal":
+		for u in list:
+			u.hp = u.max_hp
+			u.flash = 1.0
+	elif k == "sharpen":
+		perm_atk += 1
+		for u in list:
+			u.atk += 1
+			u.flash = 1.0
+	elif k == "tough":
+		perm_hp += 4
+		for u in list:
+			u.max_hp += 4
+			u.hp += 4
+			u.flash = 1.0
+	_sound(0, 0.5, 1.3)
+	if verbose:
+		print("REWARD ", k)
+	ui_reward.queue_free()
+	ui_reward = null
+	reward_picked.emit()
+
+
 func _clear_round() -> void:
 	## Räumt auf, was nur für einen Kampf gilt: Raster, Würfelzeichen, Würfel
 	for c in cells:
@@ -755,6 +876,14 @@ func _fade(mi: MeshInstance3D, alpha: float, secs: float, free := false) -> void
 
 
 func _wave_cleared() -> void:
+	# Nach jedem gewonnenen Kampf (außer dem letzten der Karte) gewährt Odin eine Gabe
+	if not (wave_i == SPOTS - 1 and season_i == 2):
+		_set_state(S.REWARD)
+		for u in _allies():
+			u.set_mode("idle")
+		await get_tree().create_timer(1.0).timeout
+		_show_rewards()
+		await reward_picked
 	if season_i < 2:
 		_next_season()
 		return
@@ -1325,6 +1454,8 @@ func _bowl_hover() -> bool:
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and (e.keycode == KEY_SPACE or e.keycode == KEY_ENTER):
 		_press()
+	elif e is InputEventKey and e.pressed and not e.echo and e.keycode >= KEY_1 and e.keycode <= KEY_3:
+		_pick_reward(e.keycode - KEY_1)
 	elif e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_LEFT and e.pressed and state == S.HUB:
 			if _bowl_hover():
@@ -1396,6 +1527,8 @@ func _process(delta: float) -> void:
 		ui_prompt.modulate.a = 0.65 + sin(t * 2.6) * 0.35
 	if auto and state == S.HUB:
 		_press()
+	elif auto and state == S.REWARD and ui_reward != null:
+		_pick_reward(randi() % 3)
 	elif auto and state == S.PLACE:
 		auto_t += delta
 		if auto_t > 2.5:
