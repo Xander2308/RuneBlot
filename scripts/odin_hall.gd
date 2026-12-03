@@ -29,14 +29,14 @@ func build() -> void:
 	world.position = Vector3(0, RIM_Y, 0) - rim_world
 	add_child(world)
 	_place("res://assets/models/altar_cut.glb", Vector3.ZERO, 0.0, ALTAR_SCALE)
-	_place("res://assets/models/cave.glb", Vector3(0.1, -0.02, -2.7), 0.0, 1.45)
-	odin = _place("res://assets/models/odin2.glb", Vector3(0.88, -0.42, 0.02), -PI / 2, 1.0)
+	_place("res://assets/models/cave.glb", Vector3(0.1, -0.02, -2.9), 0.0, 1.5)
+	odin = _place("res://assets/models/odin2.glb", Vector3(0.6, -0.64, 0.22), -2.0, 1.0)
 	_build_hand()
 	_build_lights()
 	_build_embers()
 	# Kamera: vor dem Altar, leicht erhöht, Odin angeschnitten rechts im Bild
-	var eye := _w(Vector3(-1.0, 1.3, 2.0))
-	var look := _w(Vector3(0.22, 0.5, -0.35))
+	var eye := _w(Vector3(0.12, 0.68, 1.25))
+	var look := _w(Vector3(-0.02, 0.42, -0.9))
 	odin_cam = Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
 
 
@@ -122,68 +122,110 @@ func _build_hand() -> void:
 
 
 func _build_lights() -> void:
-	# Lichtstrahl durch den Höhleneingang
-	var beam := SpotLight3D.new()
-	beam.light_color = Color("a9c8ff")
-	beam.light_energy = 30.0
-	beam.light_volumetric_fog_energy = 9.0
-	beam.spot_range = 9.0 * M
-	beam.spot_angle = 9.0
-	beam.spot_attenuation = 0.6
-	beam.shadow_enabled = false
-	world.add_child(beam)
-	beam.position = Vector3(-0.6, 4.2, -4.2)
-	beam.look_at(world.to_global(Vector3(0.05, 0.0, 0.1)) , Vector3.UP)
-	# Kerzen am Altar
-	for p in [Vector3(-0.45, 0.42, 0.35), Vector3(0.5, 0.42, -0.35), Vector3(-0.3, 0.42, -0.5)]:
+	# Höhleneingang hinten links: helle Öffnung + Lichtstrahlen, die schräg in die Höhle fallen
+	var opening := MeshInstance3D.new()
+	var om := QuadMesh.new()
+	om.size = Vector2(0.45, 0.8)
+	opening.mesh = om
+	var omat := StandardMaterial3D.new()
+	omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	omat.albedo_color = Color("dfeaff")
+	omat.emission_enabled = true
+	omat.emission = Color("c8dcff")
+	omat.emission_energy_multiplier = 1.6
+	opening.material_override = omat
+	opening.position = Vector3(-1.75, 1.75, -4.95)
+	opening.layers = 2
+	world.add_child(opening)
+	for k in 3:
+		var beam := SpotLight3D.new()
+		beam.light_color = Color("b4ccff")
+		beam.light_energy = 18.0
+		beam.light_volumetric_fog_energy = 7.0
+		beam.spot_range = 8.0 * M
+		beam.spot_angle = 5.0 + k * 2.5
+		beam.spot_attenuation = 0.4
+		beam.shadow_enabled = true
+		world.add_child(beam)
+		beam.position = Vector3(-1.8 + k * 0.18, 2.2, -4.6)
+		beam.look_at(world.to_global(Vector3(-1.0 + k * 0.3, 0.0, -1.9)), Vector3.UP)
+	# Dichter Dunst nur im Bereich der Strahlen
+	var fv := FogVolume.new()
+	fv.size = Vector3(1.4, 2.6, 3.4)
+	fv.shape = RenderingServer.FOG_VOLUME_SHAPE_ELLIPSOID
+	var fmat := FogMaterial.new()
+	fmat.density = 0.008
+	fmat.albedo = Color("a8bde0")
+	fv.material = fmat
+	fv.position = Vector3(-1.2, 1.1, -3.1)
+	world.add_child(fv)
+	# Kerzen links und rechts der Schale
+	for p in [Vector3(-0.62, 0.3, 0.12), Vector3(0.58, 0.3, 0.22), Vector3(0.55, 0.3, -0.5)]:
+		var candle := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.016
+		cm.bottom_radius = 0.018
+		cm.height = 0.05
+		cm.radial_segments = 7
+		candle.mesh = cm
+		var cmat := StandardMaterial3D.new()
+		cmat.albedo_color = Color("e9dcc0")
+		cmat.emission_enabled = true
+		cmat.emission = Color("ffb35a")
+		cmat.emission_energy_multiplier = 0.25
+		candle.material_override = cmat
+		candle.position = p + Vector3(0, 0.035, 0)
+		candle.layers = 2
+		world.add_child(candle)
 		var l := OmniLight3D.new()
 		l.light_color = Color("ffae5a")
-		l.light_energy = 4.0
-		l.omni_range = 2.4 * M
-		l.omni_attenuation = 1.4
-		l.shadow_enabled = false
-		l.light_volumetric_fog_energy = 0.3
-		l.position = p
+		l.light_energy = 3.5
+		l.omni_range = 1.6 * M
+		l.omni_attenuation = 1.6
+		l.shadow_enabled = true
+		l.light_volumetric_fog_energy = 0.4
+		l.position = p + Vector3(0, 0.11, 0)
 		world.add_child(l)
 		candles.append(l)
 		var flame := MeshInstance3D.new()
 		var fm := SphereMesh.new()
-		fm.radius = 0.006
-		fm.height = 0.022
+		fm.radius = 0.008
+		fm.height = 0.03
 		fm.radial_segments = 6
 		fm.rings = 3
 		flame.mesh = fm
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = Color("ffd27a")
+		mat.albedo_color = Color("ffe0a0")
 		mat.emission_enabled = true
 		mat.emission = Color("ffb347")
-		mat.emission_energy_multiplier = 6.0
+		mat.emission_energy_multiplier = 9.0
 		flame.material_override = mat
-		flame.position = p
+		flame.position = p + Vector3(0, 0.09, 0)
 		world.add_child(flame)
-	# Warmes Seitenlicht auf Odin (Kerzenschein von unten)
+	# Warmes Seitenlicht auf Odins Hand und Gesicht
 	var rim := OmniLight3D.new()
 	rim.light_color = Color("ff9c50")
-	rim.light_energy = 3.0
+	rim.light_energy = 4.0
 	rim.light_volumetric_fog_energy = 0.0
-	rim.omni_range = 1.8 * M
-	rim.position = Vector3(0.45, 0.55, 0.35)
+	rim.omni_range = 1.2 * M
+	rim.position = Vector3(0.25, 0.55, 0.05)
 	world.add_child(rim)
 	# Kaltes Streulicht an den Höhlenwänden
 	var cold := OmniLight3D.new()
 	cold.light_color = Color("6f8fc8")
-	cold.light_energy = 1.2
+	cold.light_energy = 2.5
 	cold.light_volumetric_fog_energy = 0.0
 	cold.omni_range = 5.0 * M
-	cold.position = Vector3(-0.3, 2.6, -3.2)
+	cold.position = Vector3(-0.8, 1.2, -2.6)
 	world.add_child(cold)
-	# Glut der Feuerstelle im Hintergrund
+	# Feuer hinter der Schale, rechts
 	fire_light = OmniLight3D.new()
 	fire_light.light_color = Color("ff7a2e")
-	fire_light.light_energy = 4.0
-	fire_light.omni_range = 3.0 * M
-	fire_light.position = Vector3(0.9, 0.25, -2.0)
+	fire_light.light_energy = 5.0
+	fire_light.omni_range = 2.2 * M
+	fire_light.shadow_enabled = true
+	fire_light.position = Vector3(0.25, 0.2, -0.75)
 	world.add_child(fire_light)
 
 
@@ -191,7 +233,7 @@ func _build_embers() -> void:
 	var p := GPUParticles3D.new()
 	p.amount = 120
 	p.lifetime = 4.0
-	p.position = Vector3(0.9, 0.15, -2.0)
+	p.position = Vector3(0.25, 0.15, -0.75)
 	var pm := ParticleProcessMaterial.new()
 	pm.direction = Vector3(0, 1, 0)
 	pm.spread = 25.0
@@ -247,7 +289,7 @@ func animate(t: float) -> void:
 		candles[i].light_energy = 4.0 + sin(t * 9.0 + i * 1.7) * 0.25 + sin(t * 23.0 + i) * 0.12
 	fire_light.light_energy = 4.0 + sin(t * 7.0) * 0.6 + sin(t * 17.0) * 0.3
 	if odin:
-		odin.position.y = -0.42 + sin(t * 1.1) * 0.003
+		odin.position.y = -0.64 + sin(t * 1.1) * 0.003
 
 
 func throw_motion() -> Tween:

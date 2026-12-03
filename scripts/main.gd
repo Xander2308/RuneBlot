@@ -230,7 +230,13 @@ func _build_longship() -> void:
 func _build_camera() -> void:
 	cam = Camera3D.new()
 	cam.fov = 32
-	cam.far = 300
+	cam.far = 600
+	var ca := CameraAttributesPractical.new()
+	ca.dof_blur_far_enabled = true
+	ca.dof_blur_far_distance = 150.0
+	ca.dof_blur_far_transition = 140.0
+	ca.dof_blur_amount = 0.04
+	cam.attributes = ca
 	add_child(cam)
 	follow = focus
 	_update_camera(1.0)
@@ -254,7 +260,7 @@ func _update_camera(k: float) -> void:
 	var dir := Vector3(0, 0, 1).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	var map_t := Transform3D(Basis.looking_at(-dir, Vector3.UP), target + dir * dist * 2.3)
 	var w := smoothstep(0.0, 1.0, view)
-	cam.fov = lerpf(32.0, 14.0, w)
+	cam.fov = lerpf(44.0, 14.0, w)
 	if w <= 0.001:
 		cam.global_transform = hall.odin_cam
 	elif w >= 0.999:
@@ -644,6 +650,7 @@ func _process(delta: float) -> void:
 	var wv := smoothstep(0.0, 1.0, view)
 	env.volumetric_fog_density = lerpf(0.0014, 0.0, wv)
 	env.ambient_light_energy = lerpf(0.4, 0.6, wv)
+	(cam.attributes as CameraAttributesPractical).dof_blur_amount = lerpf(0.04, 0.0, wv)
 	rune_flash = maxf(0.0, rune_flash - delta * 0.8)
 	rune_mat.albedo_color = Color("3fa9f5").lerp(Color("f0c46a"), rune_flash)
 	rune_light.light_energy = 0.6 + sin(t * 2.0) * 0.1 + rune_flash * 3.0
