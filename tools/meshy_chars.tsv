@@ -1,0 +1,29 @@
+kind	name	task_id	request_id	note
+rigcheck	warrior	01a23c1a-33d1-7251-bc56-e596ae637d03	8dc9e530-cc13-4b4b-a1cd-e7b5a832f35c	biped ok
+rigcheck	spearman	01a23c1a-3536-746c-973e-2a226d9d5b44	5fb10929-122c-4b25-881d-901119c42b0b	biped ok
+rigcheck	archer	01a23c1a-36ac-7387-bed5-b45e4e2b71f5	bd208b68-5513-44d5-bcf8-055032b684dc	biped ok
+rigcheck	mage	01a23c1a-3818-76b6-9d18-7ebaace1876e	e93c84a4-9d4b-4b4a-bad4-2f1972e1c659	biped ok
+rigcheck	saxon	01a23c1a-3970-7267-929b-1a7b597b0f60	08688ccc-90df-4d13-8fa7-3919458ae458	biped ok
+rigcheck	brute	01a23c1a-3ad5-7448-8902-9f0937bae9c0	b49e983e-0c6f-4580-9aa9-a825bee51325	biped ok
+rig	warrior	01a23c1a-dbea-7727-bc52-8609e2a39cbd	b56bd7c0-3b8f-473c-b1e1-2c32939f004d	h=1.0
+rig	spearman	01a23c1a-eef5-76b7-8202-9dead22c03e9	8c1aedb1-205d-49c6-8836-f2bd2a99b7c2	h=1.0
+rig	archer	01a23c1b-02e7-72b2-9044-aa14c48fcca1	97c845c9-75d1-493a-b836-e3d1e7c94c8a	h=1.0
+rig	mage	01a23c1b-14e0-708c-852b-f5f6dbec9ccb	fbfc9c41-a0db-41eb-b997-1861b97bd5a7	h=1.0
+rig	saxon	01a23c1b-2709-74ae-a845-5aab84a59d0e	07559a93-6ec8-44ae-8334-ec9910aa7190	h=1.0
+rig	brute	01a23c1b-3e01-72f3-b90e-34704bcdc99e	c133e1ac-37ab-4e7b-90ac-9b163cef7776	h=1.15
+anim	warrior:89 Combat Idel	01a23c1b-ff42-70f2-99af-ef3f62a4493e	0366914d-4747-471b-a2de-563c2386d42a
+anim	warrior:2 Alert	01a23c1c-0189-7534-b8e2-dc065d97d17b	5cca8aec-5a01-4638-b732-62f403f1fd03
+anim	warrior:4 Attack	01a23c1c-033c-7317-9229-926ea27237f8	1d014b23-a685-4ac3-99ec-b9c3efec0b35
+anim	warrior:97 Left Slash	01a23c1c-04f7-7799-9b7d-9668a25ac3d6	71cadd62-2555-42e4-99a0-59946b05c96a
+anim	warrior:240 Thrust Slash	01a23c1c-075c-7271-b4a9-8a24f4c979fe	88072623-4989-497c-bf93-2d6b7a00618c
+anim	warrior:242 Charged Slash	01a23c1c-096d-77cc-be7a-7d0dbb7563fd	f2810527-640f-492c-9c56-22a530ffefea
+anim	warrior:237 Charged Axe Chop	01a23c1c-0bac-702c-8964-e7633a6b289c	4f84cf80-f83c-4bed-8fca-17335d673a34
+anim	warrior:224 Archery Shot	01a23c1c-0d98-744e-99be-6b90208e69c7	a2e4bea7-2825-41db-912e-8d38b5882639
+anim	warrior:128 Heavy Hammer Swing	01a23c1f-3903-71f3-8529-11d96ed52581	790bfd20-9027-43aa-9aef-5ed1bf22a71c	
+anim	warrior:125 Charged Spell Cast	01a23c1f-3b73-726f-bf2a-aa90493d0328	46c02a82-d7d8-4750-97d9-17f0216c82ff	
+anim	warrior:129 Mage Soell Cast	01a23c1f-3dce-7117-bc87-33e420111b9d	3b6eb48a-7fc4-43f5-ae50-a12d1f4c2ce9	
+anim	warrior:178 Hit Reaction	01a23c1f-3fbb-73af-a28e-416ba43cb3cc	25a0c3f9-73ae-47fc-ae6f-099c8f4300fe	
+anim	warrior:179 Hit Reaction 1	01a23c1f-4181-735f-910e-f87fab2eaa44	d941302f-5ed7-4903-bc27-940e346e3d1b	
+anim	warrior:8 Dead	01a23c1f-4394-7190-b218-c3e8c58b74a0	06d92753-457a-44b1-a8ac-d8778a2807ac	
+anim	warrior:189 Dying Backwards	01a23c1f-459c-73f1-9da6-fb5a92919696	2041fe26-c669-4038-b81d-5292a2fb98af	
+anim	warrior:183 Shot and Fall Backward	01a23c1f-47ab-7467-bc2c-a29e270d859c	7e07403f-7b79-4381-9ffa-1dc01f1c58bd	
