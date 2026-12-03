@@ -9,7 +9,7 @@ enum S { INTRO, READY, THROW, FLIGHT, MARCH, FIGHT, AFTER, GOAL, VICTORY, DEFEAT
 const DICE_SET := ["d6", "d6", "d8", "d4", "bone", "bone"]
 const WARBAND := ["warrior", "warrior", "warrior", "spearman", "spearman", "archer", "archer", "mage"]
 const WAVES := [
-	["saxon", "saxon", "saxon", "saxon"],
+	["saxon", "saxon", "saxon", "saxon", "saxon"],
 	["saxon", "saxon", "saxon", "saxon", "saxon", "brute"],
 	["saxon", "saxon", "saxon", "saxon", "saxon", "brute", "brute"],
 ]
@@ -23,7 +23,7 @@ var state := S.INTRO
 var wave_i := 0
 var env: Environment
 var hall: OdinHall
-var map: Node3D
+var map: BattleMap
 var cam: Camera3D
 
 # Kamera
@@ -83,10 +83,12 @@ func _ready() -> void:
 	add_child(hall)
 	hall.build()
 	hall.setup_environment(env)
-	var map_script: GDScript = load("res://scripts/battle_map.gd") if ResourceLoader.exists("res://scripts/battle_map.gd") else load("res://scripts/map_stub.gd")
-	map = map_script.new()
+	map = BattleMap.new()
 	add_child(map)
 	map.build()
+	# Die Sonne der Kampfwelt soll den Dunst in Odins Höhle nicht aufhellen
+	if map.sun:
+		map.sun.light_volumetric_fog_energy = 0.0
 	_prepare_path()
 	_build_camera()
 	_build_sound()
@@ -280,7 +282,7 @@ func _throw() -> void:
 		await get_tree().create_timer(0.03).timeout
 	# Warten, bis alle Würfel liegen
 	var waited := 0.0
-	while dice.any(func(x: Die) -> bool: return is_instance_valid(x) and not x.is_settled) and waited < 10.0:
+	while dice.any(func(x: Variant) -> bool: return is_instance_valid(x) and not x.is_settled) and waited < 10.0:
 		await get_tree().create_timer(0.1).timeout
 		waited += 0.1
 	await get_tree().create_timer(0.9).timeout
@@ -386,7 +388,9 @@ func _on_die_settled(d: Die) -> void:
 	var tw := d.create_tween()
 	tw.tween_interval(2.4)
 	tw.tween_property(d, "scale", Vector3.ONE * 0.01, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-	tw.tween_callback(d.queue_free)
+	tw.tween_callback(func() -> void:
+		dice.erase(d)
+		d.queue_free())
 
 
 func _show_log() -> void:

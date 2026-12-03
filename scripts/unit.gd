@@ -63,18 +63,12 @@ func setup(k: String, t: int, m: Node3D) -> void:
 	cd = st.cd
 	speed = st.speed
 	ranged = st.get("ranged", "")
-	if ResourceLoader.exists("res://scripts/char_factory.gd"):
-		var factory: GDScript = load("res://scripts/char_factory.gd")
-		model = factory.call("make", k)
-		base_scale = float(st.h)
-		model.scale = Vector3.ONE * base_scale
-		anim = model.get_node_or_null("Anim")
-		for clip: String in ["attack", "shoot", "cast"]:
-			hit_times[clip] = float(factory.call("hit_time", k, clip))
-	else:
-		var scene: PackedScene = load("res://assets/models/battle/%s.glb" % k)
-		model = scene.instantiate()
-		_lit_material(model)
+	model = CharFactory.make(k)
+	base_scale = float(st.h)
+	model.scale = Vector3.ONE * base_scale
+	anim = model.get_node_or_null("Anim")
+	for clip: String in ["attack", "shoot", "cast"]:
+		hit_times[clip] = CharFactory.hit_time(k, clip)
 	add_child(model)
 	cool = randf() * 0.5
 	bob = randf() * TAU
