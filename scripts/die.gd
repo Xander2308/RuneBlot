@@ -7,9 +7,9 @@ signal settled(die: Die)
 signal impact(die: Die, strength: float)
 
 const KINDS := {
-	"d6": {"name": "W6", "mass": 1.0, "color": Color("efe5cf"), "rough": 0.55},
-	"d8": {"name": "W8", "mass": 0.8, "color": Color("9c2a2a"), "rough": 0.3},
-	"d4": {"name": "W4", "mass": 0.6, "color": Color("2f7f7a"), "rough": 0.45},
+	"d6": {"name": "W6", "mass": 1.0, "color": Color("f1e8d4"), "rough": 0.55},
+	"d8": {"name": "W8", "mass": 0.8, "color": Color("b5413a"), "rough": 0.3},
+	"d4": {"name": "W4", "mass": 0.6, "color": Color("3f8f86"), "rough": 0.45},
 	"bone": {"name": "Knochen", "mass": 0.5, "color": Color("e6dcc4"), "rough": 0.85},
 }
 
@@ -26,7 +26,7 @@ var age := 0.0
 var nudges := 0
 var _last_sound := 0.0
 
-static var _ink_mat: StandardMaterial3D
+static var _ink_mat: Material
 
 
 static func create(k: String) -> Die:
@@ -51,14 +51,9 @@ func setup(k: String) -> void:
 	pm.bounce = 0.32
 	physics_material_override = pm
 
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = info.color
-	mat.roughness = info.rough
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := Flat.mat(info.color)
 	if _ink_mat == null:
-		_ink_mat = StandardMaterial3D.new()
-		_ink_mat.albedo_color = Color("2a1d14")
-		_ink_mat.roughness = 0.8
+		_ink_mat = Flat.mat(Color("2a2420"), 1.0)
 
 	match k:
 		"d6": _build_d6(mat)
@@ -72,7 +67,7 @@ func setup(k: String) -> void:
 
 func _build_d6(mat: Material) -> void:
 	var s := 0.55
-	_add_mesh(rounded_box(s, 0.07, 5), mat)
+	_add_mesh(rounded_box(s, 0.045, 3), mat)
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3.ONE * s
@@ -251,7 +246,7 @@ func _add_label(txt: String, pos: Vector3, n: Vector3, up: Vector3, px: float) -
 	l.modulate = Color("f4ead2")
 	l.outline_size = 0
 	l.double_sided = false
-	l.shaded = true
+	l.shaded = false
 	l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	if txt == "6" or txt == "9":
 		l.text = txt + "."

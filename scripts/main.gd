@@ -9,8 +9,8 @@ const SETS := {
 
 var island: Island
 var cam: Camera3D
-var yaw := -0.75
-var pitch := -0.82
+var yaw := -0.785
+var pitch := -0.62
 var dist := 30.0
 var dist_target := 30.0
 var focus := Vector3(0, 0.6, 0)
@@ -19,6 +19,7 @@ var dragging := false
 var dice: Array[Die] = []
 var throwing := false
 var hall: OdinHall
+var env: Environment
 var view := 0.0 # 0 = Odin, 1 = Karte
 var view_tween: Tween
 var follow := Vector3.ZERO
@@ -34,6 +35,10 @@ var ui_set: OptionButton
 var click_streams: Array[AudioStreamWAV] = []
 var players: Array[AudioStreamPlayer] = []
 var rune_mat: StandardMaterial3D
+var shadows := {}
+var shadow_mat: StandardMaterial3D
+var rain: CPUParticles3D
+var ui_rain: CheckBox
 var rune_light: OmniLight3D
 var rune_flash := 0.0
 var t := 0.0
@@ -47,8 +52,13 @@ func _ready() -> void:
 	island.build()
 	rune_mat = (island.get_node("RuneCircle") as MeshInstance3D).material_override
 	rune_light = island.get_node("RuneLight")
+	shadow_mat = StandardMaterial3D.new()
+	shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shadow_mat.albedo_color = Color(0.05, 0.07, 0.12, 0.32)
 	_build_troops()
 	_build_longship()
+	_build_rain()
 	hall = OdinHall.new()
 	add_child(hall)
 	hall.build()
@@ -62,22 +72,22 @@ func _ready() -> void:
 # ---------------------------------------------------------------- Welt
 
 func _build_environment() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("161b23")
+	env.background_color = Color("141d30")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("8a9ab0")
 	env.ambient_light_energy = 0.4
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.92
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.tonemap_exposure = 1.0
 	env.fog_enabled = true
-	env.fog_light_color = Color("1e2530")
-	env.fog_density = 0.0045
+	env.fog_light_color = Color("1a2540")
+	env.fog_density = 0.003
 	env.fog_sky_affect = 1.0
 	env.glow_enabled = false
 	env.glow_intensity = 0.35
 	env.glow_bloom = 0.04
-	env.adjustment_enabled = true
+	env.adjustment_enabled = false
 	env.adjustment_saturation = 1.08
 	env.adjustment_contrast = 1.04
 	var we := WorldEnvironment.new()
@@ -86,7 +96,7 @@ func _build_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color("ffe2b8")
 	sun.light_energy = 1.15
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false
 	sun.shadow_blur = 1.4
 	sun.directional_shadow_max_distance = 90.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -99,11 +109,8 @@ func _build_environment() -> void:
 	add_child(fill)
 
 
-func _mat(c: String, rough := 0.9) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(c)
-	m.roughness = rough
-	return m
+func _mat(c: String, _rough := 0.9) -> Material:
+	return Flat.mat(Color(c))
 
 
 func _warrior(pos: Vector3, team: int, face: float) -> Node3D:
@@ -111,12 +118,12 @@ func _warrior(pos: Vector3, team: int, face: float) -> Node3D:
 	g.position = pos
 	g.rotation.y = face
 	add_child(g)
-	var tunic := _mat("8e2f2a" if team == 1 else "2e5d7a")
+	var tunic := _mat("a8432f" if team == 1 else "2f5f8a")
 	var parts := [
 		[_cyl(0.13, 0.19, 0.46, 7), tunic, Vector3(0, 0.23, 0), Vector3.ZERO],
 		[_sphere(0.12), _mat("e8c3a0"), Vector3(0, 0.56, 0), Vector3.ZERO],
 		[_cyl(0.0, 0.14, 0.16, 7), _mat("9aa3ab", 0.5), Vector3(0, 0.66, 0), Vector3.ZERO],
-		[_cyl(0.2, 0.2, 0.04, 10), _mat("2b2b2b" if team == 1 else "e9dfc8"), Vector3(0, 0.3, 0.2), Vector3(PI / 2, 0, 0)],
+		[_cyl(0.2, 0.2, 0.04, 10), _mat("2b2b2b" if team == 1 else "efe6d2"), Vector3(0, 0.3, 0.2), Vector3(PI / 2, 0, 0)],
 		[_cyl(0.015, 0.015, 1.1, 4), _mat("6b4a33"), Vector3(0.2, 0.5, 0), Vector3.ZERO],
 	]
 	for p in parts:
@@ -126,6 +133,9 @@ func _warrior(pos: Vector3, team: int, face: float) -> Node3D:
 		mi.position = p[2]
 		mi.rotation = p[3]
 		g.add_child(mi)
+	var blob := _blob(0.22)
+	blob.position = Vector3(0, 0.01, 0)
+	g.add_child(blob)
 	g.set_meta("phase", randf() * TAU)
 	g.set_meta("face", face)
 	g.set_meta("down", 0.0)
@@ -199,8 +209,7 @@ func _build_longship() -> void:
 	var sm := QuadMesh.new()
 	sm.size = Vector2(1.9, 1.4)
 	sail.mesh = sm
-	var smat := _mat("b23a2e")
-	smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var smat := _mat("b5413a")
 	sail.material_override = smat
 	sail.position.y = 1.85
 	sail.rotation.y = PI / 2
@@ -239,8 +248,9 @@ func _update_camera(k: float) -> void:
 		follow = follow.lerp(focus, k * 0.3)
 	target = follow
 	var dir := Vector3(0, 0, 1).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
-	var map_t := Transform3D(Basis.looking_at(-dir, Vector3.UP), target + dir * dist)
+	var map_t := Transform3D(Basis.looking_at(-dir, Vector3.UP), target + dir * dist * 2.3)
 	var w := smoothstep(0.0, 1.0, view)
+	cam.fov = lerpf(32.0, 14.0, w)
 	if w <= 0.001:
 		cam.global_transform = hall.odin_cam
 	elif w >= 0.999:
@@ -359,6 +369,10 @@ func _build_ui() -> void:
 	ui_slowmo.text = "Zeitlupe am Ende"
 	ui_slowmo.button_pressed = true
 	hb.add_child(ui_slowmo)
+	ui_rain = CheckBox.new()
+	ui_rain.text = "Regen"
+	ui_rain.toggled.connect(func(on: bool) -> void: rain.emitting = on)
+	hb.add_child(ui_rain)
 	var btn := Button.new()
 	btn.text = "  Würfel werfen  [Leertaste]  "
 	btn.add_theme_font_size_override("font_size", 19)
@@ -422,6 +436,9 @@ func throw_bag() -> void:
 	for l in labels:
 		l.queue_free()
 	labels.clear()
+	for sh in shadows.values():
+		sh.queue_free()
+	shadows.clear()
 	ui_result.text = "[color=#b9b2a3]Letzter Wurf[/color]\nOdin wirft …"
 	banner.modulate.a = 0.0
 	if view > 0.01:
@@ -444,6 +461,9 @@ func throw_bag() -> void:
 		var v := (target - d.global_position) / flight + Vector3(0, 0.5 * g * flight, 0)
 		d.linear_velocity = v + Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1))
 		d.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * randf_range(12, 26)
+		var sh := _blob(0.34)
+		add_child(sh)
+		shadows[d] = sh
 		d.settled.connect(_on_settled)
 		d.impact.connect(_on_impact)
 		dice.append(d)
@@ -520,15 +540,76 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.button_index == MOUSE_BUTTON_LEFT or e.button_index == MOUSE_BUTTON_RIGHT:
 			dragging = e.pressed
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			dist_target = maxf(14.0, dist_target - 2.0)
+			dist_target = maxf(12.0, dist_target - 2.0)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
 			dist_target = minf(55.0, dist_target + 2.0)
 	elif e is InputEventMouseMotion and dragging and view > 0.99:
 		yaw -= e.relative.x * 0.006
-		pitch = clampf(pitch - e.relative.y * 0.004, -1.35, -0.35)
+		pitch = clampf(pitch - e.relative.y * 0.004, -1.3, -0.4)
+
+
+func _blob(r: float) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = 0.004
+	cm.radial_segments = 12
+	cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = shadow_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _build_rain() -> void:
+	rain = CPUParticles3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.025, 0.9)
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.albedo_color = Color(0.85, 0.9, 1.0, 0.35)
+	rm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	qm.material = rm
+	rain.mesh = qm
+	rain.amount = 900
+	rain.lifetime = 1.1
+	rain.preprocess = 1.0
+	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	rain.emission_box_extents = Vector3(19, 0.5, 19)
+	rain.position = Vector3(0, 16, 0)
+	rain.direction = Vector3(0.12, -1, 0.05)
+	rain.spread = 2.0
+	rain.gravity = Vector3.ZERO
+	rain.initial_velocity_min = 15.0
+	rain.initial_velocity_max = 17.0
+	rain.emitting = false
+	add_child(rain)
+
+
+func _update_shadows() -> void:
+	var space := get_world_3d().direct_space_state
+	for d: Die in shadows.keys():
+		if not is_instance_valid(d):
+			continue
+		var sh: MeshInstance3D = shadows[d]
+		var q := PhysicsRayQueryParameters3D.create(d.global_position, d.global_position + Vector3(0, -14, 0))
+		q.exclude = [d.get_rid()]
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or d.in_water:
+			sh.visible = false
+			continue
+		sh.visible = true
+		var h: float = d.global_position.y - hit.position.y
+		sh.global_position = hit.position + Vector3(0, 0.012, 0)
+		sh.scale = Vector3.ONE * clampf(1.0 - h * 0.05, 0.35, 1.0)
+		(sh.material_override as StandardMaterial3D).albedo_color.a = 0.32
 
 
 func _physics_process(delta: float) -> void:
+	_update_shadows()
 	var moving := 0
 	for d in dice:
 		if not is_instance_valid(d):
@@ -555,6 +636,8 @@ func _process(delta: float) -> void:
 	t += delta
 	_update_camera(minf(1.0, delta * 6.0))
 	hall.animate(t)
+	# In Odins Welt dichter Nebel, auf der Karte klare Sicht
+	env.fog_density = lerpf(0.0045, 0.0004, smoothstep(0.0, 1.0, view))
 	rune_flash = maxf(0.0, rune_flash - delta * 0.8)
 	rune_mat.albedo_color = Color("3fa9f5").lerp(Color("f0c46a"), rune_flash)
 	rune_light.light_energy = 0.6 + sin(t * 2.0) * 0.1 + rune_flash * 3.0

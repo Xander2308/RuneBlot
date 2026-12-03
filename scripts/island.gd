@@ -15,12 +15,13 @@ var rune_radius := 2.2
 var ally_spot := Vector3.ZERO
 var foe_spot := Vector3.ZERO
 var rng := RandomNumberGenerator.new()
+var stair_cells := {}
 
-var col_grass := Color("6f9446")
-var col_grass_hi := Color("86a752")
-var col_sand := Color("cdb684")
-var col_rock := Color("8d8578")
-var col_rock_dark := Color("5f5a52")
+var col_grass := Color("b1b96a")
+var col_grass_hi := Color("c8c87c")
+var col_sand := Color("eee0bb")
+var col_rock := Color("b4bcc1")
+var col_rock_dark := Color("8a949b")
 
 
 func top_y(lvl: int) -> float:
@@ -37,6 +38,7 @@ func build() -> void:
 	_build_terrain()
 	_build_water()
 	_build_rune_circle()
+	_build_stairs()
 	_build_decor()
 
 
@@ -111,12 +113,7 @@ func _build_terrain() -> void:
 	var mesh := st.commit()
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 0.95
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = mat
+	mi.material_override = Flat.vmat()
 	add_child(mi)
 	var body := StaticBody3D.new()
 	var pm := PhysicsMaterial.new()
@@ -168,31 +165,35 @@ func _build_water() -> void:
 	var shader := Shader.new()
 	shader.code = """
 shader_type spatial;
-render_mode cull_disabled, specular_schlick_ggx;
-uniform vec4 deep : source_color = vec4(0.16, 0.38, 0.47, 1.0);
-uniform vec4 shallow : source_color = vec4(0.36, 0.68, 0.68, 1.0);
-uniform vec4 foam_col : source_color = vec4(0.96, 0.97, 0.94, 1.0);
+render_mode unshaded, cull_disabled;
+uniform vec4 deep : source_color = vec4(0.11, 0.17, 0.29, 1.0);
+uniform vec4 lit : source_color = vec4(0.2, 0.33, 0.52, 1.0);
+uniform vec4 glint : source_color = vec4(0.36, 0.56, 0.78, 1.0);
+uniform vec4 foam_col : source_color = vec4(0.96, 0.97, 0.98, 1.0);
 uniform sampler2D near_land : filter_linear, repeat_disable;
 uniform float size = 70.0;
-varying vec2 wpos;
+varying vec3 wp;
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	wpos = w.xz;
-	VERTEX.y += sin(w.x * 0.55 + TIME * 1.1) * 0.035 + cos(w.z * 0.48 + TIME * 0.9) * 0.035;
+	float a = sin(w.x * 0.42 + TIME * 0.9) * cos(w.z * 0.37 - TIME * 0.7);
+	float b = sin(w.x * 0.9 - w.z * 0.6 + TIME * 1.4);
+	VERTEX.y += a * 0.22 + b * 0.08;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
-	if (length(wpos) > 17.9) discard;
-	vec2 uv = wpos / size + 0.5;
-	float n = texture(near_land, uv).r;
-	vec3 col = mix(deep.rgb, shallow.rgb, smoothstep(0.05, 0.85, n));
-	float wave = sin(n * 26.0 - TIME * 1.5 + sin(wpos.x * 0.7) * 0.6) * 0.5 + 0.5;
-	float foam = smoothstep(0.86, 0.97, n);
-	foam += smoothstep(0.93, 1.0, wave) * smoothstep(0.45, 0.7, n) * (1.0 - smoothstep(0.9, 1.0, n)) * 0.8;
-	float sparkle = step(0.985, fract(sin(dot(floor(wpos * 3.0), vec2(12.9898, 78.233))) * 43758.5453 + TIME * 0.05));
+	if (length(wp.xz) > 17.9) discard;
+	vec3 n = normalize(cross(dFdy(wp), dFdx(wp)));
+	if (n.y < 0.0) n = -n;
+	float facet = dot(n, normalize(vec3(-0.5, 0.6, 0.62)));
+	vec3 col = mix(deep.rgb, lit.rgb, smoothstep(0.55, 0.8, facet));
+	col = mix(col, glint.rgb, smoothstep(0.84, 0.95, facet));
+	vec2 uv = wp.xz / size + 0.5;
+	float near = texture(near_land, uv).r;
+	float foam = smoothstep(0.88, 0.97, near);
+	float ring = sin(near * 22.0 - TIME * 1.3) * 0.5 + 0.5;
+	foam += step(0.93, ring) * smoothstep(0.55, 0.78, near) * (1.0 - smoothstep(0.92, 0.98, near));
 	col = mix(col, foam_col.rgb, clamp(foam, 0.0, 1.0));
-	ALBEDO = col + sparkle * 0.08 * (1.0 - n);
-	ROUGHNESS = 0.22;
-	SPECULAR = 0.45;
+	ALBEDO = col;
 }
 """
 	var mat := ShaderMaterial.new()
@@ -200,9 +201,9 @@ void fragment() {
 	mat.set_shader_parameter("near_land", tex)
 	mat.set_shader_parameter("size", WATER_SIZE)
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(WATER_SIZE * 3.0, WATER_SIZE * 3.0)
-	plane.subdivide_width = 120
-	plane.subdivide_depth = 120
+	plane.size = Vector2(38, 38)
+	plane.subdivide_width = 70
+	plane.subdivide_depth = 70
 	var mi := MeshInstance3D.new()
 	mi.mesh = plane
 	mi.material_override = mat
@@ -234,11 +235,11 @@ func _build_rune_circle() -> void:
 		for seg in runes[i % 8]:
 			var p1 := center + Vector2(seg[0], seg[1]).rotated(rot) * 15
 			var p2 := center + Vector2(seg[2], seg[3]).rotated(rot) * 15
-			_line(img, p1, p2, 4.5)
+			_line(img, p1, p2, 5.0)
 	img.generate_mipmaps()
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = ImageTexture.create_from_image(img)
-	mat.albedo_color = Color("3fa9f5")
+	mat.albedo_color = Color("f0c46a")
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var plane := PlaneMesh.new()
@@ -252,15 +253,13 @@ func _build_rune_circle() -> void:
 	add_child(mi)
 	var light := OmniLight3D.new()
 	light.name = "RuneLight"
-	light.light_color = Color("7fcfff")
+	light.light_color = Color("ffd27a")
 	light.light_energy = 0.6
 	light.omni_range = 4.5
 	light.position = rune_center + Vector3(0, 1.2, 0)
 	add_child(light)
 	# Stehende Steine mit Kollision
-	var stone_mat := StandardMaterial3D.new()
-	stone_mat.albedo_color = Color("9a958a")
-	stone_mat.roughness = 0.9
+	var stone_mat := Flat.mat(Color("a7afb3"))
 	for i in 6:
 		var a := TAU * i / 6.0 + 0.3
 		var p := rune_center + Vector3(cos(a), 0, sin(a)) * (rune_radius + 0.35)
@@ -317,28 +316,54 @@ func _is_reserved(p: Vector3) -> bool:
 		or flat.distance_to(Vector2(foe_spot.x, foe_spot.z)) < 2.6
 
 
+func _build_stairs() -> void:
+	# Steintreppen zwischen den Terrassen (Würfel springen sie hinunter)
+	var mat := Flat.mat(Color("b3babd"))
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	var count := 0
+	var keys := levels.keys()
+	keys.shuffle()
+	for c: Vector2i in keys:
+		if count >= 10:
+			break
+		var lvl: int = levels[c]
+		for d: Vector2i in dirs:
+			var nb := c + d
+			if levels.get(nb, -9) != lvl - 1 or stair_cells.has(nb) or stair_cells.has(c) or _is_reserved(cell_center(nb)):
+				continue
+			if rng.randf() > 0.25:
+				continue
+			stair_cells[nb] = true
+			stair_cells[c] = true
+			var u := Vector3(-d.x, 0, -d.y)
+			var edge := cell_center(nb) + u * 0.5
+			for k in 4:
+				var h := (k + 1) * STEP / 4.0
+				var pos := edge - u * ((3 - k) * 0.25 + 0.125)
+				pos.y = top_y(lvl - 1) + h * 0.5
+				var size := Vector3(0.25, h, 0.72) if d.x != 0 else Vector3(0.72, h, 0.25)
+				_static_box(pos, size, 0.0, mat)
+			count += 1
+			break
+
+
 func _build_decor() -> void:
 	var pine_mats := []
-	for c in [Color("2f5a3c"), Color("3a6b45"), Color("27503a")]:
-		var m := StandardMaterial3D.new()
-		m.albedo_color = c
-		m.roughness = 0.95
-		pine_mats.append(m)
-	var trunk := StandardMaterial3D.new()
-	trunk.albedo_color = Color("6b4a33")
-	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color("9a958a")
-	rock_mat.roughness = 0.95
-	var tuft_mat := StandardMaterial3D.new()
-	tuft_mat.albedo_color = Color("6c9244")
+	for c in [Color("2f6e4b"), Color("3e8057"), Color("275e40")]:
+		pine_mats.append(Flat.mat(c))
+	var trunk := Flat.mat(Color("5e4634"))
+	var rock_mat := Flat.mat(Color("a7afb3"))
+	var tuft_mat := Flat.mat(Color("7f8a45"))
 	for c: Vector2i in levels.keys():
 		var lvl: int = levels[c]
 		var p := cell_center(c) + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))
-		if _is_reserved(p):
+		if _is_reserved(p) or stair_cells.has(c):
 			continue
 		var roll := rng.randf()
-		if lvl >= 1 and roll < 0.02 + lvl * 0.03 + _cluster(p):
-			_pine(p, rng.randf_range(0.75, 1.35), pine_mats[rng.randi() % 3], trunk)
+		if lvl >= 1 and roll < 0.02 + lvl * 0.04 + _cluster(p) * 1.6:
+			for k in rng.randi_range(2, 4):
+				var off := Vector3(rng.randf_range(-0.38, 0.38), 0, rng.randf_range(-0.38, 0.38))
+				_pine(p + off, rng.randf_range(0.5, 0.85), pine_mats[rng.randi() % 3], trunk)
 		elif roll > 0.94:
 			_rock(p, rng.randf_range(0.18, 0.4), rock_mat)
 		elif lvl >= 1 and roll > 0.6:
@@ -363,37 +388,38 @@ func _cluster(p: Vector3) -> float:
 
 
 func _pine(p: Vector3, s: float, mat: Material, trunk: Material) -> void:
+	# Ein schlanker Kegel wie bei Wanderburg, zweifarbig durch den Flächen-Shader
 	var body := StaticBody3D.new()
 	body.position = p
 	add_child(body)
 	var tm := MeshInstance3D.new()
 	var tc := CylinderMesh.new()
-	tc.top_radius = 0.07 * s
-	tc.bottom_radius = 0.1 * s
-	tc.height = 0.5 * s
-	tc.radial_segments = 5
+	tc.top_radius = 0.05 * s
+	tc.bottom_radius = 0.06 * s
+	tc.height = 0.25 * s
+	tc.radial_segments = 4
 	tm.mesh = tc
 	tm.material_override = trunk
-	tm.position.y = 0.25 * s
+	tm.position.y = 0.12 * s
 	body.add_child(tm)
-	for i in 3:
-		var cone := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.0
-		cm.bottom_radius = (0.62 - i * 0.15) * s
-		cm.height = (0.9 - i * 0.12) * s
-		cm.radial_segments = 7
-		cone.mesh = cm
-		cone.material_override = mat
-		cone.position.y = (0.75 + i * 0.42) * s
-		cone.rotation.y = rng.randf() * TAU
-		body.add_child(cone)
+	var cone := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.0
+	cm.bottom_radius = 0.38 * s
+	cm.height = 1.55 * s
+	cm.radial_segments = 6
+	cm.rings = 1
+	cone.mesh = cm
+	cone.material_override = mat
+	cone.position.y = 0.2 * s + 0.775 * s
+	cone.rotation.y = rng.randf() * TAU
+	body.add_child(cone)
 	var cs := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
-	cyl.radius = 0.3 * s
-	cyl.height = 1.9 * s
+	cyl.radius = 0.22 * s
+	cyl.height = 1.5 * s
 	cs.shape = cyl
-	cs.position.y = 0.95 * s
+	cs.position.y = 0.75 * s
 	body.add_child(cs)
 
 
