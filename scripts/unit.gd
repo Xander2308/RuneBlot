@@ -68,9 +68,8 @@ func setup(k: String, t: int, m: Node3D) -> void:
 		base_scale = float(st.h)
 		model.scale = Vector3.ONE * base_scale
 		anim = model.get_node_or_null("Anim")
-		var ht: Variant = factory.get_script_constant_map().get("HIT_TIME", {})
-		if ht is Dictionary:
-			hit_times = ht
+		for clip: String in ["attack", "shoot", "cast"]:
+			hit_times[clip] = float(factory.call("hit_time", k, clip))
 	else:
 		var scene: PackedScene = load("res://assets/models/battle/%s.glb" % k)
 		model = scene.instantiate()
@@ -158,7 +157,8 @@ func _move_toward(p: Vector3, delta: float, spd: float, stop: float) -> bool:
 	var step := d / dist * minf(spd * delta, dist)
 	var nx := position.x + step.x
 	var nz := position.z + step.z
-	if map.is_walkable(nx, nz):
+	# Wer ins Wasser gestoßen wurde, darf frei zurück an Land
+	if map.is_walkable(nx, nz) or not map.is_walkable(position.x, position.z):
 		position.x = nx
 		position.z = nz
 	elif map.is_walkable(nx, position.z):
@@ -208,7 +208,9 @@ func _tick_fight(delta: float, units: Array[Unit]) -> bool:
 		attack_t = float(hit_times.get(clip, 0.35))
 		lunge = 1.0
 		if ranged != "":
+			# Geschoss löst sich zum Trefferzeitpunkt der Animation und fliegt kurz
 			_shoot(target, attack_t)
+			attack_t += 0.18
 	elif anim != null and not anim.is_playing():
 		_play("idle")
 	return false
@@ -234,7 +236,7 @@ func _shoot(t: Unit, delay: float) -> void:
 	p.position = from
 	p.look_at_from_position(from, to, Vector3.UP)
 	var tw := p.create_tween()
-	tw.tween_interval(maxf(0.0, delay - 0.18))
+	tw.tween_interval(maxf(0.0, delay))
 	tw.tween_callback(func() -> void: p.visible = true)
 	tw.tween_property(p, "position", to, 0.18)
 	tw.tween_callback(p.queue_free)
