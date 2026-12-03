@@ -21,6 +21,12 @@ var odin: Node3D
 var skel: Skeleton3D
 var anim: AnimationPlayer
 var poses := {}
+var mini: BattleMap
+var glow_light: OmniLight3D
+var hover := 0.0
+var hover_target := 0.0
+
+const MINI := 0.52 # Größe der Miniaturwelt in der Schale
 var odin_cam := Transform3D()
 var world: Node3D
 var candles: Array[OmniLight3D] = []
@@ -28,7 +34,6 @@ var fire_light: OmniLight3D
 
 
 func build() -> void:
-	_build_bowl_collision()
 	world = Node3D.new()
 	world.name = "OdinWorld"
 	world.scale = Vector3.ONE * M
@@ -39,6 +44,7 @@ func build() -> void:
 	_place("res://assets/models/altar_cut.glb", Vector3.ZERO, 0.0, ALTAR_SCALE)
 	_place("res://assets/models/cave.glb", Vector3(0.1, -0.02, -2.9), 0.0, 1.5)
 	_build_odin()
+	_build_miniature()
 	_build_lights()
 	_build_embers()
 	# Kamera: vor dem Altar, leicht erhöht, Odin angeschnitten rechts im Bild
@@ -48,7 +54,7 @@ func build() -> void:
 
 
 func _w(local: Vector3) -> Vector3:
-	return world.position + local * M
+	return world.global_position + local * M
 
 
 func _place(path: String, pos: Vector3, rot_y: float, scl: float) -> Node3D:
@@ -110,6 +116,31 @@ func _build_bowl_collision() -> void:
 	cs.shape = shape
 	body.add_child(cs)
 	add_child(body)
+
+
+# ---------------------------------------------------------------- Miniaturwelt in der Schale
+func _build_miniature() -> void:
+	# Ein verkleinertes Abbild der Karte. Gespielt wird in der echten Welt, nicht hier.
+	mini = BattleMap.new()
+	mini.water_r = BOWL_R / MINI
+	add_child(mini)
+	mini.build()
+	mini.scale = Vector3.ONE * MINI
+	mini.position = Vector3(0, 0.25, 0)
+	if mini.sun:
+		mini.sun.queue_free()
+		mini.sun = null
+	for b in mini.find_children("*", "CollisionObject3D", true, false):
+		(b as CollisionObject3D).collision_layer = 0
+		(b as CollisionObject3D).collision_mask = 0
+
+
+func bowl_center() -> Vector3:
+	return global_position + Vector3(0, 0.6, 0)
+
+
+func bowl_rim_point() -> Vector3:
+	return global_position + Vector3(BOWL_R, RIM_Y, 0)
 
 
 # ---------------------------------------------------------------- Odin (geriggt)
@@ -304,6 +335,7 @@ func _build_lights() -> void:
 	world.add_child(rim)
 	# Die Welt in der Schale leuchtet Odin von unten an
 	var glow := OmniLight3D.new()
+	glow_light = glow
 	glow.light_cull_mask = 2
 	glow.light_color = Color("ffe6b8")
 	glow.light_energy = 2.2
@@ -391,3 +423,6 @@ func animate(t: float) -> void:
 	for i in candles.size():
 		candles[i].light_energy = 4.0 + sin(t * 9.0 + i * 1.7) * 0.25 + sin(t * 23.0 + i) * 0.12
 	fire_light.light_energy = 4.0 + sin(t * 7.0) * 0.6 + sin(t * 17.0) * 0.3
+	# Die Schale leuchtet auf, wenn die Maus darüber ist
+	hover = lerpf(hover, hover_target, 0.12)
+	glow_light.light_energy = 2.2 + hover * 3.0 + sin(t * 1.7) * 0.2

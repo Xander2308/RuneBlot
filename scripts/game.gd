@@ -1,25 +1,33 @@
 extends Node3D
 ## Rune Blót – Spielablauf.
-## Odin wirft die Knochen in die Opferschale. In der Schale zieht sein Volk von der einen
-## Stadt zur anderen; drei Wellen stellen sich in den Weg. Wo die Würfel landen, zermalmen
-## sie Feinde und hinterlassen einen Runenkreis, der die eigenen Krieger stärkt.
+## Odins Höhle ist der Ort der Planung: Würfelbeutel wählen, dann ein Klick auf die Schale.
+## In der Welt zieht das Volk von Stadt zu Stadt. An drei Stellen bildet sich ein Runenkreis:
+## aufstellen, Odins Hand wirft ihren Schatten, die Würfel fallen und wirken dort, wo sie landen.
 
-enum S { INTRO, READY, THROW, FLIGHT, MARCH, FIGHT, AFTER, GOAL, VICTORY, DEFEAT }
+enum S { HUB, DIVE, MARCH, ARENA, PLACE, DICE, FIGHT, AFTER, GOAL, VICTORY, DEFEAT }
 
-const DICE_SET := ["d6", "d6", "d8", "d4", "bone", "bone"]
+const BAG := {"d6": 3, "d4": 2, "d8": 2, "bone": 3} # Vorrat in Odins Höhle
+const BAG_SIZE := 6 # so viele Würfel dürfen mit auf die Karte
+const DIE_INFO := {
+	"d6": {"name": "Kraftwürfel", "text": "stärkt den Angriff eigener Krieger im Umkreis", "color": Color("f0c46a")},
+	"d4": {"name": "Eilstein", "text": "eigene Krieger im Umkreis schlagen schneller", "color": Color("5fd0c4")},
+	"d8": {"name": "Schildrune", "text": "eigene Krieger im Umkreis erhalten einen Schild", "color": Color("e0685a")},
+	"bone": {"name": "Fluchknochen", "text": "verletzt Feinde im Umkreis", "color": Color("efe6d2")},
+}
 const WARBAND := ["warrior", "warrior", "warrior", "spearman", "spearman", "archer", "archer", "mage"]
+const MELEE := ["warrior", "spearman", "saxon", "brute"]
 const WAVES := [
 	["saxon", "saxon", "saxon", "saxon", "saxon"],
 	["saxon", "saxon", "saxon", "saxon", "saxon", "brute"],
 	["saxon", "saxon", "saxon", "saxon", "saxon", "brute", "brute"],
 ]
-const GRAVITY := 28.0
-const HIT_R := 1.35 # Radius, in dem ein liegender Würfel Feinde trifft
-const BLESS_R := 2.2 # Radius des Runenkreises
+const ARENA_R := 3.3 # Runenkreis um den Kampfbereich, zugleich Wand für die Würfel
+const ZONE_R := 1.05 # Wirkradius eines gelandeten Würfels
+const CELL := 0.62 # Rastermaß für die Aufstellung
 const GOLD := Color("f0c46a")
 const BONE := Color("f2ecdf")
 
-var state := S.INTRO
+var state := S.HUB
 var wave_i := 0
 var env: Environment
 var hall: OdinHall
@@ -27,12 +35,12 @@ var map: BattleMap
 var cam: Camera3D
 
 # Kamera
-var view := 0.0 # 0 = Odin, 1 = Karte
-var view_tween: Tween
+var cam_map := false
+var hub_push := 0.0
 var yaw := 0.0
 var pitch := -0.82
-var dist := 60.0
-var dist_target := 60.0
+var dist := 56.0
+var dist_target := 56.0
 var follow := Vector3.ZERO
 var dragging := false
 
@@ -45,30 +53,42 @@ var leader_s := 0.0
 var leader_target := 0.0
 var march_t := 0.0
 
-# Figuren, Würfel, Runenkreise
+# Figuren, Würfel, Arena
 var units: Array[Unit] = []
 var dice: Array[Die] = []
-var rings: Array[Dictionary] = []
+var chosen := {"d6": 2, "d4": 1, "d8": 1, "bone": 2}
 var ring_tex: ImageTexture
-var ring_id := 0
+var hand_tex: ImageTexture
+var zone_tex: ImageTexture
+var arena := {}
+var cells: Array[Dictionary] = []
+var zones: Array[Decal] = []
+var hover_cell := -1
+var sel_cell := -1
 var throw_log: Array[String] = []
 
 # Oberfläche und Klang
 var font_title: Font
 var font_text: Font
+var font_bold: Font
 var ui_title: Control
+var ui_bag: Control
+var ui_bag_counts := {}
+var ui_bag_total: Label
 var ui_prompt: Label
 var ui_hud: Control
 var ui_wave: Label
 var ui_count: Label
 var ui_banner: Label
 var ui_log: RichTextLabel
+var ui_fade: ColorRect
 var clicks: Array[AudioStreamWAV] = []
 var players: Array[AudioStreamPlayer] = []
 var t := 0.0
 
 # Testhilfen (Kommandozeile)
 var auto := false
+var auto_t := 0.0
 var verbose := false
 var quit_at_end := false
 
@@ -79,14 +99,16 @@ func _ready() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+	# Die Höhle liegt weit weg von der Kampfwelt; in ihrer Schale steht nur eine Miniatur
 	hall = OdinHall.new()
+	hall.position = Vector3(0, 0, -3000)
 	add_child(hall)
 	hall.build()
 	hall.setup_environment(env)
 	map = BattleMap.new()
+	map.water_r = 46.0 # offenes Meer statt Schalenrand
 	add_child(map)
 	map.build()
-	# Die Sonne der Kampfwelt soll den Dunst in Odins Höhle nicht aufhellen
 	if map.sun:
 		map.sun.light_volumetric_fog_energy = 0.0
 	_prepare_path()
@@ -94,9 +116,14 @@ func _ready() -> void:
 	_build_sound()
 	_build_ui()
 	ring_tex = _make_ring_texture()
+	hand_tex = _make_hand_texture()
+	var zi := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	zi.fill(Color(0, 0, 0, 0))
+	_ring(zi, Vector2(64, 64), 58.0, 2.2)
+	zone_tex = ImageTexture.create_from_image(zi)
 	_spawn_all()
 	_read_args()
-	_set_state(S.INTRO)
+	_set_state(S.HUB)
 
 
 # ---------------------------------------------------------------- Weg
@@ -176,25 +203,26 @@ func _slot(i: int, s: float) -> Vector3:
 
 
 func _spawn_all() -> void:
-	leader_s = minf(1.6, path_len * 0.1)
+	# Das eigene Volk wartet am Tor der ersten Stadt
+	leader_s = 0.5
 	var d0 := _path_dir(leader_s)
 	for i in WARBAND.size():
 		var u := _spawn(WARBAND[i], 0, _slot(i, leader_s), atan2(d0.x, d0.z))
 		u.set_meta("slot", i)
+	# Die Gegner stehen schon in ihrer Hälfte des späteren Runenkreises
 	for w in WAVES.size():
-		var spot: Vector3 = map.wave_spots[w]
-		var back := -_path_dir(wave_s[w])
+		var c: Vector3 = map.wave_spots[w]
+		var dir := _path_dir(wave_s[w])
+		var side := Vector3(-dir.z, 0, dir.x)
 		var list: Array = WAVES[w]
 		for i in list.size():
-			var pos := spot
-			for attempt in 12:
-				var a := randf() * TAU
-				var r := sqrt(randf()) * 1.25
-				var c := spot + Vector3(cos(a), 0, sin(a)) * r
-				if map.is_walkable(c.x, c.z):
-					pos = c
+			var pos := c + dir * 1.2
+			for attempt in 20:
+				var cand := c + dir * randf_range(0.7, 2.6) + side * randf_range(-2.2, 2.2)
+				if cand.distance_to(c) < ARENA_R - 0.4 and map.is_walkable(cand.x, cand.z):
+					pos = cand
 					break
-			var u := _spawn(list[i], 1, pos, atan2(back.x, back.z))
+			var u := _spawn(list[i], 1, pos, atan2(-dir.x, -dir.z))
 			u.set_meta("wave", w)
 
 
@@ -204,6 +232,15 @@ func _allies() -> Array[Unit]:
 
 func _foes(w := -1) -> Array[Unit]:
 	return units.filter(func(u: Unit) -> bool: return u.alive and u.team == 1 and (w < 0 or u.get_meta("wave") == w))
+
+
+func _centroid(list: Array[Unit]) -> Vector3:
+	if list.is_empty():
+		return follow
+	var c := Vector3.ZERO
+	for u in list:
+		c += u.position
+	return c / list.size()
 
 
 func _on_died(u: Unit) -> void:
@@ -222,14 +259,15 @@ func _set_state(s: int) -> void:
 	state = s
 	if verbose:
 		print("STATE ", S.keys()[s], " wave=", wave_i, " allies=", _allies().size(), " foes=", _foes().size(), " t=", snappedf(t, 0.1))
-	ui_title.visible = s == S.INTRO
-	ui_hud.visible = s != S.INTRO
-	ui_prompt.visible = s in [S.INTRO, S.READY, S.VICTORY, S.DEFEAT]
+	ui_title.visible = s == S.HUB
+	ui_bag.visible = s == S.HUB
+	ui_hud.visible = s != S.HUB and s != S.DIVE
+	ui_prompt.visible = s in [S.HUB, S.PLACE, S.VICTORY, S.DEFEAT]
 	match s:
-		S.INTRO, S.READY:
-			ui_prompt.text = "LEERTASTE  ·  Wirf die Knochen"
+		S.PLACE:
+			ui_prompt.text = "Stelle deine Krieger auf   ·   LEERTASTE: Odin würfelt"
 		S.VICTORY, S.DEFEAT:
-			ui_prompt.text = "LEERTASTE  ·  Neuer Raubzug"
+			ui_prompt.text = "LEERTASTE   ·   Zurück in Odins Höhle"
 	_refresh_hud()
 	if s in [S.VICTORY, S.DEFEAT] and quit_at_end:
 		print("RESULT ", S.keys()[s], " allies_left=", _allies().size(), " t=", snappedf(t, 0.1))
@@ -237,64 +275,261 @@ func _set_state(s: int) -> void:
 
 
 func _refresh_hud() -> void:
-	var w := mini(wave_i + 1, WAVES.size())
-	ui_wave.text = "WELLE  %d  VON  %d" % [w, WAVES.size()] if state != S.GOAL and state != S.VICTORY else "DER WEG IST FREI"
+	if state == S.HUB:
+		ui_prompt.text = "Klicke auf die Schale" if _bag_total() == BAG_SIZE else "Wähle %d Würfel für diese Karte" % BAG_SIZE
+		return
+	ui_wave.text = "DER WEG IST FREI" if state in [S.GOAL, S.VICTORY] else "KAMPF  %d  VON  %d" % [mini(wave_i + 1, WAVES.size()), WAVES.size()]
 	ui_count.text = "%d Krieger" % _allies().size()
 
 
 func _press() -> void:
 	match state:
-		S.INTRO, S.READY:
-			_throw()
+		S.HUB:
+			_start_map()
+		S.PLACE:
+			_cast_dice()
 		S.VICTORY, S.DEFEAT:
 			get_tree().reload_current_scene()
 
 
-func _throw() -> void:
-	_set_state(S.THROW)
-	_clear_dice()
-	throw_log.clear()
-	ui_log.text = ""
-	if view > 0.01:
-		_go_view(0.0, 0.9)
-		await view_tween.finished
-	hall.play_throw()
-	await get_tree().create_timer(OdinHall.T_RELEASE).timeout
-	var spot: Vector3 = map.wave_spots[mini(wave_i, 2)]
-	follow = spot
-	_go_view(1.0, 2.3)
-	_set_state(S.FLIGHT)
-	for k: String in DICE_SET:
-		var d := Die.create(k)
-		add_child(d)
-		d.global_position = hall.hand_position() + Vector3(randf_range(-0.5, 0.5), randf_range(-0.3, 0.3), randf_range(-0.5, 0.5))
-		d.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
-		# Zufallsziel rund um die Welle, ballistisch berechnet: reiner Zufall, echte Flugbahn
-		var a := randf() * TAU
-		var r := sqrt(randf()) * 3.1
-		var target := spot + Vector3(cos(a) * r, 0.6, sin(a) * r)
-		var flight := randf_range(1.0, 1.3)
-		d.linear_velocity = (target - d.global_position) / flight + Vector3(0, 0.5 * GRAVITY * flight, 0)
-		d.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * randf_range(10, 22)
-		d.settled.connect(_on_die_settled)
-		d.impact.connect(_on_die_impact)
-		dice.append(d)
-		await get_tree().create_timer(0.03).timeout
-	# Warten, bis alle Würfel liegen
-	var waited := 0.0
-	while dice.any(func(x: Variant) -> bool: return is_instance_valid(x) and not x.is_settled) and waited < 10.0:
-		await get_tree().create_timer(0.1).timeout
-		waited += 0.1
-	await get_tree().create_timer(0.9).timeout
+func _start_map() -> void:
+	if _bag_total() != BAG_SIZE:
+		return
+	_set_state(S.DIVE)
+	hall.hover_target = 1.0
+	# Fahrt in die Schale, dann durch hellen Dunst hinein in die Welt
+	var tw := create_tween()
+	tw.tween_property(self, "hub_push", 1.0, 1.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(ui_fade, "color:a", 1.0, 0.6).set_delay(0.7)
+	await tw.finished
+	cam_map = true
+	follow = _centroid(_allies())
+	dist = 105.0
+	dist_target = 56.0
+	_update_camera(1.0)
+	var out := create_tween()
+	out.tween_property(ui_fade, "color:a", 0.0, 0.9)
+	await get_tree().create_timer(0.5).timeout
 	_begin_march()
 
 
 func _begin_march() -> void:
-	leader_target = maxf(leader_s, wave_s[wave_i] - 3.0)
+	leader_target = maxf(leader_s, wave_s[wave_i] - 1.0)
 	march_t = 0.0
+	dist_target = 56.0
 	for u in _allies():
 		u.set_mode("march")
 	_set_state(S.MARCH)
+
+
+func _open_arena() -> void:
+	_set_state(S.ARENA)
+	dist_target = 44.0
+	var c: Vector3 = map.wave_spots[wave_i]
+	var dir := _path_dir(wave_s[wave_i])
+	var side := Vector3(-dir.z, 0, dir.x)
+	# Runenkreis um den Kampfbereich
+	var ring := Decal.new()
+	ring.size = Vector3(ARENA_R * 2.0, 4.0, ARENA_R * 2.0)
+	ring.texture_albedo = ring_tex
+	ring.texture_emission = ring_tex
+	ring.modulate = GOLD
+	ring.emission_energy = 2.2
+	ring.albedo_mix = 0.9
+	ring.cull_mask = 4
+	ring.position = _ground(c)
+	ring.scale = Vector3.ONE * 0.05
+	add_child(ring)
+	ring.create_tween().tween_property(ring, "scale", Vector3.ONE, 0.7).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_sound(2, 0.6, 1.4)
+	# Unsichtbare Wand: hält die Würfel im Kreis
+	var wall := StaticBody3D.new()
+	var pm := PhysicsMaterial.new()
+	pm.bounce = 0.3
+	pm.friction = 0.2
+	wall.physics_material_override = pm
+	var n := 20
+	for i in n:
+		var a := TAU * i / n
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(TAU * (ARENA_R + 0.3) / n * 1.15, 18.0, 0.5)
+		cs.shape = box
+		cs.position = Vector3(cos(a), 0, sin(a)) * (ARENA_R + 0.3) + Vector3(0, 8.0, 0)
+		cs.rotation.y = -a + PI / 2
+		wall.add_child(cs)
+	wall.position = _ground(c)
+	add_child(wall)
+	arena = {"center": c, "dir": dir, "side": side, "ring": ring, "wall": wall}
+	_build_cells(c, dir, side)
+	await get_tree().create_timer(0.9).timeout
+	_set_state(S.PLACE)
+
+
+func _build_cells(c: Vector3, dir: Vector3, side: Vector3) -> void:
+	# Unsichtbares Raster, sichtbar nur während der Aufstellung: die eigene Hälfte des Kreises
+	cells.clear()
+	hover_cell = -1
+	sel_cell = -1
+	for j in range(0, 6):
+		for i in range(-5, 6):
+			var p := c - dir * (0.45 + j * CELL) + side * i * CELL
+			if p.distance_to(c) > ARENA_R - 0.25 or not map.is_walkable(p.x, p.z):
+				continue
+			var mi := MeshInstance3D.new()
+			var pmesh := PlaneMesh.new()
+			pmesh.size = Vector2(CELL * 0.86, CELL * 0.86)
+			mi.mesh = pmesh
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color = Color(GOLD.r, GOLD.g, GOLD.b, 0.0)
+			mi.material_override = m
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var g := _ground(p)
+			mi.position = g + Vector3(0, 0.09, 0)
+			mi.rotation.y = atan2(dir.x, dir.z)
+			add_child(mi)
+			cells.append({"pos": g, "node": mi, "mat": m, "row": j, "col": i, "unit": null})
+	# Vorschlag: Nahkämpfer vorn, Fernkämpfer hinten
+	var order := range(cells.size())
+	order.sort_custom(func(a: int, b: int) -> bool:
+		var ca: Dictionary = cells[a]
+		var cb: Dictionary = cells[b]
+		return ca.row * 10 + absi(ca.col) < cb.row * 10 + absi(cb.col))
+	var back := order.filter(func(k: int) -> bool: return cells[k].row >= 2)
+	for u in _allies():
+		var pick := -1
+		var pool: Array = order if u.kind in MELEE or back.is_empty() else back
+		for k: int in pool:
+			if cells[k].unit == null:
+				pick = k
+				break
+		if pick < 0:
+			for k: int in order:
+				if cells[k].unit == null:
+					pick = k
+					break
+		if pick >= 0:
+			_assign(u, pick)
+		u.set_mode("march")
+
+
+func _assign(u: Unit, k: int) -> void:
+	cells[k].unit = u
+	u.set_meta("cell", k)
+	var p: Vector3 = cells[k].pos
+	u.goal = p
+
+
+func _cell_click() -> void:
+	if hover_cell < 0:
+		sel_cell = -1
+		return
+	if sel_cell < 0:
+		if cells[hover_cell].unit != null:
+			sel_cell = hover_cell
+			_sound(0, 0.3, 1.3)
+		return
+	# Figur versetzen oder mit der Figur auf dem Zielfeld tauschen
+	var a: Unit = cells[sel_cell].unit
+	var b: Unit = cells[hover_cell].unit
+	cells[sel_cell].unit = null
+	cells[hover_cell].unit = null
+	if a != null:
+		_assign(a, hover_cell)
+	if b != null and b != a:
+		_assign(b, sel_cell)
+	sel_cell = -1
+	_sound(0, 0.4, 1.0)
+
+
+func _update_cells(delta: float) -> void:
+	var show := state == S.PLACE
+	if show:
+		# Feld unter der Maus finden (Strahl auf die Ebene des Kampfplatzes)
+		var mp := get_viewport().get_mouse_position()
+		var o := cam.project_ray_origin(mp)
+		var d := cam.project_ray_normal(mp)
+		hover_cell = -1
+		var c: Vector3 = arena.center
+		if absf(d.y) > 0.001:
+			var hit := o + d * ((c.y - o.y) / d.y)
+			var best := 0.45
+			for k in cells.size():
+				var cp: Vector3 = cells[k].pos
+				var dd := Vector2(cp.x - hit.x, cp.z - hit.z).length()
+				if dd < best:
+					best = dd
+					hover_cell = k
+	for k in cells.size():
+		var m: StandardMaterial3D = cells[k].mat
+		var target := 0.0
+		if show:
+			target = 0.3
+			if k == hover_cell:
+				target = 0.4
+			if k == sel_cell:
+				target = 0.75
+		m.albedo_color.a = lerpf(m.albedo_color.a, target, minf(1.0, delta * 10.0))
+
+
+func _cast_dice() -> void:
+	_set_state(S.DICE)
+	sel_cell = -1
+	throw_log.clear()
+	ui_log.text = ""
+	var c: Vector3 = arena.center
+	var g := _ground(c)
+	# Der Schatten von Odins Hand zieht über den Kampfplatz: ein dunkler, weicher Umriss
+	# knapp über den Baumwipfeln, der alles darunter abdunkelt
+	var hy := Vector3(0.75, 0, 0.66).normalized() # Fingerrichtung; der Arm kommt von oben links ins Bild
+	var hand := MeshInstance3D.new()
+	var hq := PlaneMesh.new()
+	hq.size = Vector2(11.0, 33.0)
+	hq.center_offset = Vector3(0, 0, 10.0) # Handfläche im Ursprung, der Arm reicht aus dem Bild
+	hand.mesh = hq
+	var hm := StandardMaterial3D.new()
+	hm.albedo_texture = hand_tex
+	hm.albedo_color = Color(0.01, 0.02, 0.05, 0.72)
+	hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hand.material_override = hm
+	hand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hand.rotation.y = atan2(-hy.x, -hy.z) # Finger zeigen in Richtung hy
+	add_child(hand)
+	# Höhe über Grund ausgleichen, damit der Schatten aus Kamerasicht mitten auf dem Kreis liegt
+	var back := Vector3(cam.global_basis.z.x, 0, cam.global_basis.z.z).normalized()
+	var rest := g + Vector3(0, 3.0, 0) + back * (3.0 / tan(-pitch)) - hy * 2.0
+	hand.global_position = rest - hy * 16.0
+	var tw := hand.create_tween()
+	tw.tween_property(hand, "global_position", rest, 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.9)
+	tw.tween_property(hand, "global_position", rest - hy * 16.0, 1.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(hand.queue_free)
+	_sound(2, 0.5, 0.5)
+	await get_tree().create_timer(1.25).timeout
+	# Die Hand öffnet sich: die gewählten Würfel fallen
+	for k: String in chosen.keys():
+		for i in int(chosen[k]):
+			var d := Die.create(k)
+			add_child(d)
+			var a := randf() * TAU
+			var r := sqrt(randf()) * 1.5
+			d.global_position = g + Vector3(cos(a) * r, 8.0 + randf() * 1.5, sin(a) * r)
+			d.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+			d.linear_velocity = Vector3(randf_range(-1.8, 1.8), -3.0, randf_range(-1.8, 1.8))
+			d.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)).normalized() * randf_range(10, 22)
+			d.settled.connect(_on_die_settled)
+			d.impact.connect(_on_die_impact)
+			dice.append(d)
+			await get_tree().create_timer(0.05).timeout
+	var waited := 0.0
+	while dice.any(func(x: Variant) -> bool: return is_instance_valid(x) and not x.is_settled) and waited < 9.0:
+		await get_tree().create_timer(0.1).timeout
+		waited += 0.1
+	await get_tree().create_timer(1.1).timeout
+	_begin_fight()
 
 
 func _begin_fight() -> void:
@@ -305,43 +540,75 @@ func _begin_fight() -> void:
 	_set_state(S.FIGHT)
 
 
-func _wave_cleared() -> void:
-	for ring in rings:
-		_fade_ring(ring)
-	rings.clear()
+func _close_arena() -> void:
+	if arena.is_empty():
+		return
+	var ring: Decal = arena.ring
+	var tw := ring.create_tween()
+	tw.tween_property(ring, "emission_energy", 0.0, 0.8)
+	tw.parallel().tween_property(ring, "albedo_mix", 0.0, 0.8)
+	tw.tween_callback(ring.queue_free)
+	(arena.wall as StaticBody3D).queue_free()
+	for c in cells:
+		(c.node as MeshInstance3D).queue_free()
+	cells.clear()
+	for z in zones:
+		if is_instance_valid(z):
+			var zt := z.create_tween()
+			zt.tween_property(z, "emission_energy", 0.0, 0.6)
+			zt.parallel().tween_property(z, "albedo_mix", 0.0, 0.6)
+			zt.tween_callback(z.queue_free)
+	zones.clear()
 	_clear_dice()
+	arena = {}
+
+
+func _wave_cleared() -> void:
+	_close_arena()
 	for u in _allies():
 		u.set_mode("idle")
-		u.atk_bonus = 0
-		u.blessed_by.clear()
+		u.reset_buffs()
 	wave_i += 1
+	leader_s = _path_s_of(_centroid(_allies()))
 	if wave_i >= WAVES.size():
 		_banner("Der Weg ist frei")
 		leader_target = path_len
-		leader_s = _path_s_of(_centroid(_allies()))
+		march_t = 0.0
 		for u in _allies():
 			u.set_mode("march")
 		_set_state(S.GOAL)
 		return
-	_banner("Welle %d zerschlagen" % wave_i)
+	_banner("Kampf %d gewonnen" % wave_i)
 	_set_state(S.AFTER)
 	await get_tree().create_timer(2.0).timeout
-	leader_s = _path_s_of(_centroid(_allies()))
-	_go_view(0.0, 1.6)
-	await view_tween.finished
-	_set_state(S.READY)
-
-
-func _centroid(list: Array[Unit]) -> Vector3:
-	if list.is_empty():
-		return follow
-	var c := Vector3.ZERO
-	for u in list:
-		c += u.position
-	return c / list.size()
+	_begin_march()
 
 
 # ---------------------------------------------------------------- Würfel
+
+func _bag_total() -> int:
+	var n := 0
+	for k: String in chosen.keys():
+		n += int(chosen[k])
+	return n
+
+
+func _bag_change(kind: String, delta: int) -> void:
+	var v := int(chosen[kind]) + delta
+	if v < 0 or v > int(BAG[kind]) or (delta > 0 and _bag_total() >= BAG_SIZE):
+		return
+	chosen[kind] = v
+	_sound(0, 0.3, 1.2 if delta > 0 else 0.9)
+	_refresh_bag()
+
+
+func _refresh_bag() -> void:
+	for k: String in chosen.keys():
+		(ui_bag_counts[k] as Label).text = "%d / %d" % [int(chosen[k]), int(BAG[k])]
+	ui_bag_total.text = "%d von %d gewählt" % [_bag_total(), BAG_SIZE]
+	ui_bag_total.add_theme_color_override("font_color", GOLD if _bag_total() == BAG_SIZE else Color("cfc7b6"))
+	_refresh_hud()
+
 
 func _clear_dice() -> void:
 	for d in dice:
@@ -352,78 +619,93 @@ func _clear_dice() -> void:
 
 func _on_die_impact(d: Die, strength: float) -> void:
 	_sound(0, clampf(strength / 9.0, 0.05, 1.0), randf_range(0.9, 1.1))
-	# Erster harter Aufprall: wer darunter steht, fliegt
+	# Erster harter Aufprall: wer darunter steht, fliegt zur Seite
 	if d.has_meta("bumped") or strength < 5.0 or d.global_position.y < 0.0:
 		return
 	d.set_meta("bumped", true)
 	var p := d.global_position
 	for u in units:
-		if u.alive and Vector2(u.position.x - p.x, u.position.z - p.z).length() < 0.95 and absf(u.position.y - p.y) < 1.2:
-			u.fling(p, 2.6)
-			if u.team == 1:
-				u.take_hit(2, p, 1.0)
+		if u.alive and Vector2(u.position.x - p.x, u.position.z - p.z).length() < 0.9 and absf(u.position.y - p.y) < 1.2:
+			u.fling(p, 2.2)
+
+
+func _near(list: Array[Unit], p: Vector3, r: float) -> Array[Unit]:
+	return list.filter(func(u: Unit) -> bool: return Vector2(u.position.x - p.x, u.position.z - p.z).length() < r)
 
 
 func _on_die_settled(d: Die) -> void:
 	var p := d.global_position
+	var info: Dictionary = DIE_INFO[d.kind]
+	var col: Color = info.color
 	if d.in_water or map.height_at(p.x, p.z) < 0.0:
-		throw_log.append("%s  [color=#8fa3b8]versinkt im Meer[/color]" % d.display_name)
+		throw_log.append("%s  [color=#8fa3b8]versinkt im Meer[/color]" % info.name)
 		_show_log()
 		return
-	var crushed := 0
-	for u in _foes():
-		if Vector2(u.position.x - p.x, u.position.z - p.z).length() < HIT_R:
-			u.take_hit(d.value, p, 1.8)
-			crushed += 1
-	var bonus := int(ceil(d.value / 3.0))
-	_add_ring(p, bonus)
-	_pop(p + Vector3(0, 0.9, 0), str(d.value), GOLD, 1.0, 2.6)
-	var line := "%s  [b]%d[/b]" % [d.display_name, d.value]
-	if crushed > 0:
-		line += "  [color=#e0685a]trifft %d[/color]" % crushed
-	line += "  [color=#f0c46a]Segen +%d[/color]" % bonus
-	throw_log.append(line)
+	# Jede Würfelart wirkt anders, immer dort, wo sie liegen bleibt
+	var friends := _near(_allies(), p, ZONE_R)
+	var foes := _near(_foes(wave_i), p, ZONE_R + 0.1)
+	var text := ""
+	var count := friends.size()
+	match d.kind:
+		"d6":
+			var m := 1.0 + d.value * 0.25
+			for u in friends:
+				u.atk_mult *= m
+				u.flash = 1.0
+			text = "Kraft ×%s" % _num(m)
+		"d4":
+			var m := 1.0 + d.value * 0.2
+			for u in friends:
+				u.cd /= m
+				u.flash = 1.0
+			text = "Eile ×%s" % _num(m)
+		"d8":
+			for u in friends:
+				u.shield += d.value * 2
+				u.flash = 1.0
+			text = "Schild +%d" % (d.value * 2)
+		"bone":
+			count = foes.size()
+			for u in foes:
+				u.take_hit(d.value * 2, p, 1.5)
+			text = "Fluch %d" % (d.value * 2)
+	_add_zone(p, col)
+	_pop(p + Vector3(0, 0.95, 0), text, col, 0.62, 2.8)
+	var who := "Feinde" if d.kind == "bone" else "Krieger"
+	var tail := "für %d %s" % [count, who] if count > 0 else "[color=#8fa3b8]trifft niemanden[/color]"
+	throw_log.append("[color=#%s]%s[/color]  [b]%d[/b]   %s  %s" % [col.to_html(false), info.name, d.value, text, tail])
 	_show_log()
-	# Der Würfel löst sich nach kurzer Zeit auf, der Runenkreis bleibt
+	# Der Würfel löst sich nach kurzer Zeit auf, sein Zeichen bleibt bis zum Ende des Kampfes
 	var tw := d.create_tween()
-	tw.tween_interval(2.4)
+	tw.tween_interval(2.6)
 	tw.tween_property(d, "scale", Vector3.ONE * 0.01, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
 		dice.erase(d)
 		d.queue_free())
 
 
+func _num(v: float) -> String:
+	return str(snappedf(v, 0.05)).replace(".", ",")
+
+
 func _show_log() -> void:
 	ui_log.text = "[color=#b9b2a3]ODINS WURF[/color]\n" + "\n".join(throw_log)
 
 
-func _add_ring(p: Vector3, bonus: int) -> void:
+func _add_zone(p: Vector3, col: Color) -> void:
 	var dec := Decal.new()
-	dec.size = Vector3(BLESS_R * 2.0, 3.0, BLESS_R * 2.0)
-	dec.texture_albedo = ring_tex
-	dec.texture_emission = ring_tex
-	dec.modulate = GOLD
-	dec.emission_energy = 2.5
+	dec.size = Vector3(ZONE_R * 2.0, 3.0, ZONE_R * 2.0)
+	dec.texture_albedo = zone_tex
+	dec.texture_emission = zone_tex
+	dec.modulate = col
+	dec.emission_energy = 1.5
 	dec.albedo_mix = 0.9
-	dec.upper_fade = 0.2
-	dec.lower_fade = 0.2
-	dec.cull_mask = 1
-	dec.position = Vector3(p.x, maxf(map.height_at(p.x, p.z), 0.0), p.z)
+	dec.cull_mask = 4
+	dec.position = _ground(p)
 	dec.scale = Vector3.ONE * 0.2
 	add_child(dec)
-	dec.create_tween().tween_property(dec, "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	ring_id += 1
-	rings.append({"pos": p, "bonus": bonus, "id": ring_id, "node": dec})
-
-
-func _fade_ring(ring: Dictionary) -> void:
-	var dec: Decal = ring.node
-	if not is_instance_valid(dec):
-		return
-	var tw := dec.create_tween()
-	tw.tween_property(dec, "emission_energy", 0.0, 0.8)
-	tw.parallel().tween_property(dec, "albedo_mix", 0.0, 0.8)
-	tw.tween_callback(dec.queue_free)
+	dec.create_tween().tween_property(dec, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	zones.append(dec)
 
 
 func _make_ring_texture() -> ImageTexture:
@@ -471,6 +753,32 @@ func _dot(img: Image, p: Vector2, w: float) -> void:
 			var al := clampf(w - Vector2(x, y).distance_to(p) + 0.5, 0.0, 1.0)
 			if al > img.get_pixel(x, y).a:
 				img.set_pixel(x, y, Color(al, al, al, al))
+
+
+func _make_hand_texture() -> ImageTexture:
+	# Weicher Schattenriss: Handfläche, vier Finger, Daumen und ein langer Unterarm
+	var img := Image.create(256, 768, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1, 1, 1, 0))
+	for a in 40:
+		var ang := TAU * a / 40.0
+		for rr in range(0, 46, 6):
+			_dot(img, Vector2(128, 162) + Vector2(cos(ang) * rr, sin(ang) * rr * 1.15), 8.0)
+	var fingers := [[Vector2(96, 134), Vector2(54, 46)], [Vector2(116, 124), Vector2(104, 16)],
+		[Vector2(140, 124), Vector2(158, 18)], [Vector2(160, 136), Vector2(208, 54)], [Vector2(94, 176), Vector2(22, 150)]]
+	for f: Array in fingers:
+		var p1: Vector2 = f[0]
+		var p2: Vector2 = f[1]
+		for k in 40:
+			_dot(img, p1.lerp(p2, k / 39.0), 9.0)
+	for k in 60:
+		_dot(img, Vector2(128, 196).lerp(Vector2(136, 800), k / 59.0), 24.0)
+	# Weichzeichnen über Verkleinern und Vergrößern; die Farbe bleibt weiß, nur die Deckkraft zählt
+	img.resize(72, 216, Image.INTERPOLATE_BILINEAR)
+	img.resize(256, 768, Image.INTERPOLATE_CUBIC)
+	for x in 256:
+		for y in 768:
+			img.set_pixel(x, y, Color(1, 1, 1, img.get_pixel(x, y).a))
+	return ImageTexture.create_from_image(img)
 
 
 # ---------------------------------------------------------------- Effekte
@@ -549,43 +857,37 @@ func _build_camera() -> void:
 	_update_camera(1.0)
 
 
-func _go_view(to: float, secs: float) -> void:
-	if view_tween:
-		view_tween.kill()
-	view_tween = create_tween()
-	view_tween.tween_property(self, "view", to, secs).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-
-
 func _focus_target() -> Vector3:
-	match state:
-		S.THROW, S.FLIGHT:
-			return map.wave_spots[mini(wave_i, 2)]
-		S.INTRO, S.READY:
-			return _centroid(_allies()).lerp(map.wave_spots[mini(wave_i, 2)], 0.5)
+	if not arena.is_empty():
+		var c: Vector3 = arena.center
+		return c
 	return _centroid(_allies())
 
 
 func _update_camera(k: float) -> void:
-	dist = lerpf(dist, dist_target, k)
+	var ca := cam.attributes as CameraAttributesPractical
+	if not cam_map:
+		# Odins Höhle; beim Start fährt die Kamera auf die Schale zu
+		var p := smoothstep(0.0, 1.0, hub_push)
+		var target := hall.bowl_center()
+		var eye := hall.odin_cam.origin.lerp(target + Vector3(0, 9.0, 6.0), p * 0.8)
+		var q := Quaternion(hall.odin_cam.basis).slerp(Quaternion(Basis.looking_at(target - eye, Vector3.UP)), p)
+		cam.global_transform = Transform3D(Basis(q), eye)
+		cam.fov = lerpf(44.0, 30.0, p)
+		env.volumetric_fog_density = 0.0014
+		env.ambient_light_color = Color("4a5a7a")
+		env.ambient_light_energy = 0.4
+		ca.dof_blur_amount = 0.04
+		return
+	dist = lerpf(dist, dist_target, k * 0.6)
 	follow = follow.lerp(_focus_target(), k * 0.5)
 	var dir := Vector3(0, 0, 1).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
-	var map_t := Transform3D(Basis.looking_at(-dir, Vector3.UP), follow + dir * dist)
-	var w := smoothstep(0.0, 1.0, view)
-	cam.fov = lerpf(44.0, 14.0, w)
-	if w <= 0.001:
-		cam.global_transform = hall.odin_cam
-	elif w >= 0.999:
-		cam.global_transform = map_t
-	else:
-		var q := Quaternion(hall.odin_cam.basis.orthonormalized()).slerp(Quaternion(map_t.basis.orthonormalized()), w)
-		# Bogen nach oben, damit die Fahrt über den Schalenrand gleitet
-		var pos := hall.odin_cam.origin.lerp(map_t.origin, w) + Vector3(0, sin(w * PI) * 5.0, 0)
-		cam.global_transform = Transform3D(Basis(q), pos)
-	# In Odins Welt Dunst und Unschärfe, über der Karte klare Sicht und Tageslicht
-	env.volumetric_fog_density = lerpf(0.0014, 0.0, w)
-	env.ambient_light_color = Color("4a5a7a").lerp(map.AMBIENT_COLOR, w)
-	env.ambient_light_energy = lerpf(0.4, map.AMBIENT_ENERGY, w)
-	(cam.attributes as CameraAttributesPractical).dof_blur_amount = lerpf(0.04, 0.0, w)
+	cam.global_transform = Transform3D(Basis.looking_at(-dir, Vector3.UP), follow + dir * dist)
+	cam.fov = 14.0
+	env.volumetric_fog_density = 0.0
+	env.ambient_light_color = map.AMBIENT_COLOR
+	env.ambient_light_energy = map.AMBIENT_ENERGY
+	ca.dof_blur_amount = 0.0
 
 
 # ---------------------------------------------------------------- Klang
@@ -638,32 +940,48 @@ func _label(text: String, font: Font, size: int, color: Color) -> Label:
 	return l
 
 
+func _glass() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.05, 0.07, 0.72)
+	sb.border_color = Color(0.94, 0.91, 0.84, 0.16)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = 22
+	sb.content_margin_right = 22
+	sb.content_margin_top = 16
+	sb.content_margin_bottom = 16
+	return sb
+
+
 func _build_ui() -> void:
 	font_title = load("res://assets/fonts/cinzel-700.woff2")
 	font_text = load("res://assets/fonts/alegreya-sans-500.woff2")
+	font_bold = load("res://assets/fonts/alegreya-sans-700.woff2")
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	# Titel (nur am Anfang)
+	# Titel (nur in der Höhle)
 	var tv := VBoxContainer.new()
-	tv.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	tv.position = Vector2(64, 56)
 	tv.add_theme_constant_override("separation", 2)
+	tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(tv)
 	ui_title = tv
 	var title := _label("RUNE BLÓT", font_title, 84, BONE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tv.add_child(title)
-	var sub := _label("Wirf die Knochen. Führe dein Volk von Stadt zu Stadt.", font_text, 24, Color("cfc7b6"))
+	var sub := _label("Wähle Odins Würfel. Dann blicke in die Schale.", font_text, 24, Color("cfc7b6"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tv.add_child(sub)
+	_build_bag_ui(layer)
 	# Aufforderung unten in der Mitte
 	ui_prompt = _label("", font_text, 24, BONE)
 	ui_prompt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	ui_prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	ui_prompt.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	ui_prompt.offset_bottom = -48
+	ui_prompt.offset_bottom = -44
+	ui_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(ui_prompt)
-	# Kopfzeile im Spiel
+	# Kopfzeile in der Welt
 	var hud := Control.new()
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -684,10 +1002,11 @@ func _build_ui() -> void:
 	ui_log.bbcode_enabled = true
 	ui_log.fit_content = true
 	ui_log.scroll_active = false
+	ui_log.autowrap_mode = TextServer.AUTOWRAP_OFF
 	ui_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui_log.custom_minimum_size = Vector2(360, 0)
+	ui_log.custom_minimum_size = Vector2(520, 0)
 	ui_log.add_theme_font_override("normal_font", font_text)
-	ui_log.add_theme_font_override("bold_font", load("res://assets/fonts/alegreya-sans-700.woff2"))
+	ui_log.add_theme_font_override("bold_font", font_bold)
 	ui_log.add_theme_font_size_override("normal_font_size", 20)
 	ui_log.add_theme_font_size_override("bold_font_size", 20)
 	ui_log.add_theme_color_override("default_color", BONE)
@@ -703,22 +1022,115 @@ func _build_ui() -> void:
 	ui_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	ui_banner.offset_top = 96
 	ui_banner.modulate.a = 0.0
+	ui_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(ui_banner)
+	# Heller Dunst für den Übergang von der Höhle in die Welt
+	ui_fade = ColorRect.new()
+	ui_fade.color = Color(0.86, 0.9, 0.96, 0.0)
+	ui_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ui_fade)
+
+
+func _build_bag_ui(layer: CanvasLayer) -> void:
+	# Odins Beutel: Würfel für diese Karte auswählen
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _glass())
+	panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.offset_left = 40
+	panel.offset_bottom = -56
+	layer.add_child(panel)
+	ui_bag = panel
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	panel.add_child(v)
+	var head := _label("ODINS BEUTEL", font_title, 22, BONE)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	v.add_child(head)
+	for k: String in BAG.keys():
+		var info: Dictionary = DIE_INFO[k]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		v.add_child(row)
+		var chip := ColorRect.new()
+		chip.color = info.color
+		chip.custom_minimum_size = Vector2(14, 14)
+		chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(chip)
+		var tv := VBoxContainer.new()
+		tv.add_theme_constant_override("separation", -2)
+		tv.custom_minimum_size = Vector2(300, 0)
+		row.add_child(tv)
+		var nm := _label(info.name, font_bold, 21, BONE)
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tv.add_child(nm)
+		var ds := _label(info.text, font_text, 17, Color("b9b2a3"))
+		ds.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tv.add_child(ds)
+		row.add_child(_bag_button("−", k, -1))
+		var cnt := _label("", font_bold, 21, BONE)
+		cnt.custom_minimum_size = Vector2(54, 0)
+		cnt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(cnt)
+		ui_bag_counts[k] = cnt
+		row.add_child(_bag_button("+", k, 1))
+	ui_bag_total = _label("", font_text, 19, GOLD)
+	ui_bag_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	v.add_child(ui_bag_total)
+	_refresh_bag.call_deferred()
+
+
+func _bag_button(text: String, kind: String, delta: int) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(38, 38)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.add_theme_font_override("font", font_bold)
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_color_override("font_color", BONE)
+	b.add_theme_color_override("font_hover_color", GOLD)
+	for st: String in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(1, 1, 1, 0.06 if st == "normal" else 0.14)
+		sb.border_color = Color(0.94, 0.91, 0.84, 0.25)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(8)
+		b.add_theme_stylebox_override(st, sb)
+	b.pressed.connect(_bag_change.bind(kind, delta))
+	return b
 
 
 # ---------------------------------------------------------------- Eingabe und Schleife
+
+func _bowl_hover() -> bool:
+	if state != S.HUB:
+		return false
+	var mp := get_viewport().get_mouse_position()
+	var c := cam.unproject_position(hall.bowl_center())
+	var r := c.distance_to(cam.unproject_position(hall.bowl_rim_point()))
+	var d := mp - c
+	# Die Schale erscheint als flache Ellipse
+	return Vector2(d.x / r, d.y / (r * 0.5)).length() < 1.0
+
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo and (e.keycode == KEY_SPACE or e.keycode == KEY_ENTER):
 		_press()
 	elif e is InputEventMouseButton:
-		if e.button_index == MOUSE_BUTTON_LEFT or e.button_index == MOUSE_BUTTON_RIGHT:
+		if e.button_index == MOUSE_BUTTON_LEFT and e.pressed and state == S.HUB:
+			if _bowl_hover():
+				_start_map()
+		elif e.button_index == MOUSE_BUTTON_LEFT and e.pressed and state == S.PLACE:
+			_cell_click()
+		elif e.button_index == MOUSE_BUTTON_RIGHT or (e.button_index == MOUSE_BUTTON_LEFT and state != S.PLACE):
 			dragging = e.pressed
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
 			dist_target = maxf(34.0, dist_target - 4.0)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
 			dist_target = minf(110.0, dist_target + 4.0)
-	elif e is InputEventMouseMotion and dragging and view > 0.99:
+	elif e is InputEventMouseMotion and dragging and cam_map:
 		yaw = clampf(yaw - e.relative.x * 0.004, -0.9, 0.9)
 		pitch = clampf(pitch - e.relative.y * 0.003, -1.25, -0.5)
 
@@ -733,13 +1145,6 @@ func _physics_process(delta: float) -> void:
 			units.remove_at(i)
 	for u in units:
 		u.tick(delta, units)
-	# Runenkreise segnen eigene Krieger, die sie betreten
-	for ring in rings:
-		var rp: Vector3 = ring.pos
-		for u in units:
-			if u.alive and u.team == 0 and Vector2(u.position.x - rp.x, u.position.z - rp.z).length() < BLESS_R:
-				if u.bless(ring.id, ring.bonus):
-					_pop(u.position + Vector3(0, 0.95, 0), "+%d" % ring.bonus, GOLD, 0.55, 1.1)
 	match state:
 		S.MARCH, S.GOAL:
 			march_t += delta
@@ -750,52 +1155,61 @@ func _physics_process(delta: float) -> void:
 				u.goal = _slot(u.get_meta("slot"), leader_s)
 				if u.position.distance_to(u.goal) > 0.7:
 					arrived = arrived and march_t > 40.0
-					if verbose and march_t > 12.0 and Engine.get_physics_frames() % 240 == 0:
-						print('  LATE ', u.kind, ' pos=', u.position.snapped(Vector3.ONE * 0.1), ' goal=', u.goal.snapped(Vector3.ONE * 0.1), ' mode=', u.mode, ' air=', u.airborne, ' walk=', map.is_walkable(u.position.x, u.position.z))
 			if list.is_empty():
 				_set_state(S.DEFEAT)
 			elif arrived:
 				if state == S.MARCH:
-					_begin_fight()
+					_open_arena()
 				else:
 					_banner("Die Stadt ist erreicht")
 					_set_state(S.VICTORY)
 		S.FIGHT:
 			if _allies().is_empty():
+				_close_arena()
 				_banner("Dein Volk ist gefallen")
 				_set_state(S.DEFEAT)
 			elif _foes(wave_i).is_empty():
 				_wave_cleared()
-	if state != S.INTRO and Engine.get_physics_frames() % 20 == 0:
+	if state != S.HUB and Engine.get_physics_frames() % 20 == 0:
 		_refresh_hud()
 
 
 func _process(delta: float) -> void:
 	t += delta
 	_update_camera(minf(1.0, delta * 5.0))
+	_update_cells(delta)
 	hall.animate(t)
+	if state == S.HUB:
+		var over := _bowl_hover() and _bag_total() == BAG_SIZE
+		hall.hover_target = 1.0 if over else 0.0
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if over else Input.CURSOR_ARROW)
+	else:
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	if ui_prompt.visible:
 		ui_prompt.modulate.a = 0.65 + sin(t * 2.6) * 0.35
-	if auto and state in [S.INTRO, S.READY]:
+	if auto and state == S.HUB:
 		_press()
+	elif auto and state == S.PLACE:
+		auto_t += delta
+		if auto_t > 2.5:
+			auto_t = 0.0
+			_press()
 
 
 # ---------------------------------------------------------------- Testhilfen
-# godot -- --shot=/pfad.png --shot-time=6 [--shot-view=1] [--odin-pose=release]
+# godot -- --shot=/pfad.png [--shot-state=PLACE] [--shot-time=1.5] [--auto]
 # godot --headless -- --auto --speed=4 --log --quit-at-end
 func _read_args() -> void:
 	var shot := ""
-	var secs := 6.0
-	var v := -1.0
+	var secs := 1.0
+	var wait_state := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			shot = a.substr(7)
 		elif a.begins_with("--shot-time="):
 			secs = float(a.substr(12))
-		elif a.begins_with("--shot-view="):
-			v = float(a.substr(12))
-		elif a.begins_with("--odin-pose="):
-			hall.debug_pose(a.substr(12))
+		elif a.begins_with("--shot-state="):
+			wait_state = a.substr(13)
 		elif a.begins_with("--speed="):
 			Engine.time_scale = float(a.substr(8))
 		elif a == "--auto":
@@ -804,9 +1218,13 @@ func _read_args() -> void:
 			verbose = true
 		elif a == "--quit-at-end":
 			quit_at_end = true
-	if v >= 0.0:
-		view = v
 	if shot != "":
+		if wait_state != "":
+			var want: int = S.keys().find(wait_state)
+			while state != want:
+				await get_tree().process_frame
+			if wait_state == "PLACE":
+				auto = false
 		await get_tree().create_timer(secs).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(shot)

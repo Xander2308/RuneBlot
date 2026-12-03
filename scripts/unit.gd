@@ -45,7 +45,9 @@ var bob := 0.0
 var lunge := 0.0
 var flash := 0.0
 var dead_t := 0.0
-var blessed_by := {}
+var atk_mult := 1.0
+var shield := 0
+var base_cd := 1.0
 var base_scale := 1.0
 var gone := false # vom Spiel zu entfernen
 var stuck_t := 0.0
@@ -61,6 +63,7 @@ func setup(k: String, t: int, m: Node3D) -> void:
 	atk = st.atk
 	reach = st.reach
 	cd = st.cd
+	base_cd = st.cd
 	speed = st.speed
 	ranged = st.get("ranged", "")
 	model = CharFactory.make(k)
@@ -194,7 +197,7 @@ func _tick_fight(delta: float, units: Array[Unit]) -> bool:
 		attack_t -= delta
 		facing = atan2(to.x, to.z)
 		if attack_t < 0.0 and target.alive and (ranged != "" or dist < reach * 1.6):
-			var dmg := atk + atk_bonus
+			var dmg := int(round((atk + atk_bonus) * atk_mult))
 			target.take_hit(dmg, position, 2.2 if kind == "brute" else 1.0)
 			hit_landed.emit(self, target, dmg)
 		return false
@@ -258,7 +261,10 @@ func _separate(delta: float, units: Array[Unit]) -> void:
 func take_hit(dmg: int, from: Vector3, force := 1.0) -> void:
 	if not alive:
 		return
-	hp -= dmg
+	# Ein Schild (Rune) fängt Schaden zuerst ab
+	var absorbed := mini(shield, dmg)
+	shield -= absorbed
+	hp -= dmg - absorbed
 	flash = 1.0
 	var away := position - from
 	away.y = 0
@@ -283,13 +289,11 @@ func fling(from: Vector3, power: float) -> void:
 	airborne = true
 
 
-func bless(source_id: int, bonus: int) -> bool:
-	if not alive or blessed_by.has(source_id):
-		return false
-	blessed_by[source_id] = true
-	atk_bonus += bonus
-	flash = 1.0
-	return true
+func reset_buffs() -> void:
+	atk_mult = 1.0
+	atk_bonus = 0
+	shield = 0
+	cd = base_cd
 
 
 func _die(away: Vector3, force: float) -> void:

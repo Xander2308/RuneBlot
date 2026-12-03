@@ -40,6 +40,8 @@ var start_spot := Vector3.ZERO
 var goal_spot := Vector3.ZERO
 var wave_spots: Array[Vector3] = []
 var timing := "" # Bauzeiten pro Abschnitt (ms)
+var water_r := WATER_R # Radius der Wasserfläche; im Spiel größer (offenes Meer), in der Schale klein
+var with_collision := true # die Miniatur in Odins Schale braucht keine Physik
 
 # Dorf-Zentren und Palisaden-Radius
 var town_a := Vector2(-8.8, -6.3)
@@ -655,7 +657,7 @@ func _build_terrain() -> void:
 	mi.name = "Terrain"
 	mi.mesh = mesh
 	mi.material_override = _vmat
-	mi.layers = 1
+	mi.layers = 1 | 4 # Ebene 3: nur der Boden nimmt Runenzeichen und Schatten (Decals) an
 	add_child(mi)
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
@@ -868,12 +870,12 @@ func _build_water() -> void:
 	# Facetten-Netz (jede Fläche eigene Ecken + Zufallswert für Tönung)
 	var pts := PackedVector2Array()
 	var step := 1.15
-	var x := -WATER_R - 1.0
-	while x <= WATER_R + 1.0:
-		var z := -WATER_R - 1.0
-		while z <= WATER_R + 1.0:
+	var x := -water_r - 1.0
+	while x <= water_r + 1.0:
+		var z := -water_r - 1.0
+		while z <= water_r + 1.0:
 			var p := Vector2(x + _rng.randf_range(-0.38, 0.38) * step, z + _rng.randf_range(-0.38, 0.38) * step)
-			if p.length() < WATER_R + 0.9:
+			if p.length() < water_r + 0.9:
 				pts.append(p)
 			z += step * 0.87
 		x += step
@@ -885,7 +887,7 @@ func _build_water() -> void:
 		var b := pts[tris[t * 3 + 1]]
 		var c := pts[tris[t * 3 + 2]]
 		var cen := (a + b + c) / 3.0
-		if cen.length() > WATER_R + 0.6:
+		if cen.length() > water_r + 0.6:
 			continue
 		var ccw := (b - a).cross(c - a) > 0.0
 		var r := _rng.randf()
@@ -908,14 +910,14 @@ func _build_water() -> void:
 	mat.shader = shader
 	mat.set_shader_parameter("land_h", tex)
 	mat.set_shader_parameter("extent", WATER_EXT)
-	mat.set_shader_parameter("radius", WATER_R)
+	mat.set_shader_parameter("radius", water_r)
 	var mi := MeshInstance3D.new()
 	mi.name = "Water"
 	mi.mesh = mesh
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.layers = 1
-	mi.custom_aabb = AABB(Vector3(-19, -1, -19), Vector3(38, 2, 38))
+	mi.custom_aabb = AABB(Vector3(-water_r - 1.0, -1, -water_r - 1.0), Vector3(water_r * 2.0 + 2.0, 2, water_r * 2.0 + 2.0))
 	add_child(mi)
 
 
