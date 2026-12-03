@@ -11,6 +11,7 @@ const KINDS := {
 	"d8": {"name": "W8", "mass": 0.8, "color": Color("b5413a"), "rough": 0.3},
 	"d4": {"name": "W4", "mass": 0.6, "color": Color("3f8f86"), "rough": 0.45},
 	"bone": {"name": "Knochen", "mass": 0.5, "color": Color("e6dcc4"), "rough": 0.85},
+	"lode": {"name": "Sogstein", "mass": 1.6, "color": Color("40365c"), "rough": 0.25},
 }
 
 var kind := "d6"
@@ -66,6 +67,7 @@ func setup(k: String) -> void:
 		"d8": _build_d8(mat)
 		"d4": _build_d4(mat)
 		"bone": _build_bone(mat)
+		"lode": _build_d8(mat)
 	body_entered.connect(_on_body_entered)
 
 
@@ -365,6 +367,29 @@ func step(delta: float) -> void:
 			apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.25)
 			return
 		_finish(r.value)
+
+
+func wake() -> void:
+	## Der Würfel wird noch einmal bewegt (Sogstein) und danach neu gelesen
+	is_settled = false
+	calm_time = 0.0
+	age = 0.0
+	nudges = 0
+	sleeping = false
+
+
+func set_ground(season: int) -> void:
+	## Der Boden der Jahreszeit: Schlamm hält fest, Eis lässt rutschen
+	var pm := physics_material_override
+	if season == 0:
+		pm.bounce = 0.0
+		pm.friction = 1.0
+		linear_damp = 0.7
+		angular_damp = 1.4
+	elif season == 2:
+		pm.bounce = 0.25
+		pm.friction = 0.02
+		angular_damp = 0.15
 
 
 func _finish(v: int) -> void:

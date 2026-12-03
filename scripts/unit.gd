@@ -143,8 +143,8 @@ func tick(delta: float, units: Array[Unit]) -> void:
 		model.position.y = absf(sin(bob)) * (0.07 if moving else 0.015)
 		model.position.z = sin(lunge * PI) * 0.25
 		model.rotation.x = sin(lunge * PI) * 0.35
-	var s := 1.0 + flash * 0.18
-	model.scale = Vector3.ONE * base_scale * s
+	# Treffer: kurz gestaucht und breit
+	model.scale = Vector3(1.0 + flash * 0.25, 1.0 - flash * 0.2, 1.0 + flash * 0.25) * base_scale
 
 
 func _move_toward(p: Vector3, delta: float, spd: float, stop: float) -> bool:
