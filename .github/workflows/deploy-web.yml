@@ -1,4 +1,4 @@
-name: Web-Build auf GitHub Pages
+name: Builds (Web + Windows) auf GitHub Pages
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
           path: |
             ~/godot
             ~/.local/share/godot/export_templates
-          key: godot-${{ env.GODOT_VERSION }}-web
+          key: godot-${{ env.GODOT_VERSION }}-web-win
 
       - name: Godot herunterladen
         if: steps.cache.outputs.cache-hit != 'true'
@@ -42,10 +42,10 @@ jobs:
           curl -sSL -o tpl.tpz "https://github.com/godotengine/godot/releases/download/$V/Godot_v${V}_export_templates.tpz"
           T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           mkdir -p "$T"
-          unzip -q -j tpl.tpz 'templates/web_nothreads_*' 'templates/version.txt' -d "$T"
+          unzip -q -j tpl.tpz 'templates/web_nothreads_*' 'templates/windows_release_x86_64*' 'templates/version.txt' -d "$T"
           rm godot.zip tpl.tpz
 
-      - name: Projekt importieren und exportieren
+      - name: Projekt importieren und exportieren (Web + Windows)
         run: |
           GODOT=$(ls ~/godot/Godot_v*_linux.x86_64)
           chmod +x "$GODOT"
@@ -53,6 +53,10 @@ jobs:
           mkdir -p build/web
           "$GODOT" --headless --export-release "Web" build/web/index.html
           test -f build/web/index.wasm
+          mkdir -p build/windows
+          "$GODOT" --headless --export-release "Windows" build/windows/RuneBlot.exe
+          (cd build/windows && zip -q -9 ../web/RuneBlot-Windows.zip RuneBlot.exe)
+          ls -la build/web
 
       - uses: actions/upload-pages-artifact@v3
         with:
