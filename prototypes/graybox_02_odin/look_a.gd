@@ -386,6 +386,11 @@ static func _debris(root: Node3D, arena: Vector2) -> void:
 		if w:
 			w.rotation.x = PI / 2 + rng.randf_range(-0.12, 0.12)
 			w.position.y = 0.05
+	for i in 12:  # bearded axes (Meshy), lying flat
+		var ax := _place(root, BATTLE + "axe.glb", Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, 1.0, true)
+		if ax:
+			ax.rotation.x = -PI / 2 + rng.randf_range(-0.1, 0.1)
+			ax.position.y = 0.06
 	var bits := [[PACK + "rocks_a.glb", 1.3], [PACK + "rocks_b.glb", 1.2], [PACK + "rocks_c.glb", 1.4], [PACK + "rocks_a.glb", 0.8], [PACK + "logs_c.glb", 1.3]]
 	for i in 28:
 		var it: Array = bits[rng.randi() % bits.size()]
@@ -417,7 +422,8 @@ static func _corpses(root: Node3D, rng: RandomNumberGenerator, hx: float, hz: fl
 		ap.pause()
 		blood_decal(spots[i], root, 1.8)
 
-static func _place(root: Node3D, path: String, pos: Vector3, rot: float, scale: float) -> Node3D:
+## keep_material: textured models (Meshy, PBR) keep their own material instead of the facet shader.
+static func _place(root: Node3D, path: String, pos: Vector3, rot: float, scale: float, keep_material := false) -> Node3D:
 	if not ResourceLoader.exists(path):
 		return null
 	var n: Node3D = (load(path) as PackedScene).instantiate()
@@ -430,7 +436,8 @@ static func _place(root: Node3D, path: String, pos: Vector3, rot: float, scale: 
 	n.scale = Vector3.ONE * scale
 	root.add_child(n)
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).material_override = prop_material_hq()
+		if not keep_material:
+			(mi as MeshInstance3D).material_override = prop_material_hq()
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return n
 
@@ -516,10 +523,7 @@ static func _fires(root: Node3D, arena: Vector2) -> void:
 		var fire := Node3D.new()
 		fire.position = spot
 		root.add_child(fire)
-		_place(fire, BATTLE + "campfire.glb", Vector3.ZERO, i * 1.3, 2.3)
-		for k in 8:  # ring of stones
-			var a := TAU * k / 8.0 + i
-			_place(fire, PACK + ("rocks_a.glb" if k % 2 else "rocks_c.glb"), Vector3(cos(a), 0, sin(a)) * 1.15, a, 0.65)
+		_place(fire, BATTLE + "bonfire_big.glb", Vector3(0, 0.345 * 2.6 - 0.06, 0), i * 1.3, 2.6, true)   # logs, embers, stone ring (Meshy)
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.52, 0.18)
 		l.light_energy = 7.0

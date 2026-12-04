@@ -13,6 +13,9 @@ const SETTLE_HOLD := 0.3
 const FORCE_READ := 2.5
 const BONE_HALF := 0.14  ## half length of the bone's inner segment (capsule h 0.4, r 0.06)
 const C_WOOD := Color(0.45, 0.3, 0.18)
+const MODELS := "res://assets/models/odin/"
+const BOWL_SCALE := 2.15   ## Meshy bowl is 1 unit wide; inner wall ≈ physics radius
+const BOWL_Y := 0.2        ## lifts the model so its carved floor meets the physics floor (y 0)
 
 var viewport: SubViewport
 var die: RigidBody3D
@@ -40,19 +43,37 @@ func _ready() -> void:
 
 func _build_world() -> void:
 	var cam := Camera3D.new()
-	cam.position = Vector3(0, 2.35, 1.75)
+	cam.position = Vector3(0, 2.6, 1.95)
 	cam.fov = 42
 	viewport.add_child(cam)
 	cam.look_at(Vector3(0, 0, 0.05))
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-60, 30, 0)
+	var sun := DirectionalLight3D.new()   # warm firelight from the side, cold rim from behind
+	sun.rotation_degrees = Vector3(-50, 40, 0)
+	sun.light_color = Color(1.0, 0.78, 0.55)
+	sun.light_energy = 1.5
 	sun.shadow_enabled = true
+	sun.shadow_blur = 1.5
 	viewport.add_child(sun)
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-25, 200, 0)
+	rim.light_color = Color(0.55, 0.65, 1.0)
+	rim.light_energy = 0.9
+	viewport.add_child(rim)
+	var glow := OmniLight3D.new()   # Odin's eye in the middle glows faintly
+	glow.light_color = Color(1.0, 0.8, 0.45)
+	glow.light_energy = 0.8
+	glow.omni_range = 1.4
+	glow.position = Vector3(0, 0.5, 0)
+	viewport.add_child(glow)
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_CLEAR_COLOR
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.75, 0.7, 0.65)
-	env.environment.ambient_light_energy = 0.7
+	env.environment.ambient_light_color = Color(0.45, 0.42, 0.45)
+	env.environment.ambient_light_energy = 0.6
+	env.environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.environment.tonemap_exposure = 1.1
+	env.environment.ssao_enabled = not LookA.is_web()
 	viewport.add_child(env)
 	# floor (disc) + ring of walls; invisible tall walls keep pieces inside
 	var floor_body := StaticBody3D.new()
@@ -71,6 +92,7 @@ func _build_world() -> void:
 	cm.material = _mat(C_WOOD)
 	fm.mesh = cm
 	fm.position.y = -0.1
+	fm.visible = false   # the carved bowl model is the visual
 	floor_body.add_child(fm)
 	viewport.add_child(floor_body)
 	var seg := 20
@@ -90,10 +112,15 @@ func _build_world() -> void:
 		bm.material = _mat(C_WOOD.lightened(0.1))
 		wm.mesh = bm
 		wm.position.y = WALL_H / 2.0
+		wm.visible = false
 		wall.add_child(wm)
 		wall.position = Vector3(sin(a), 0, cos(a)) * (RADIUS + 0.06)
 		wall.rotation.y = a
 		viewport.add_child(wall)
+	var bowl_model: Node3D = load(MODELS + "bowl.glb").instantiate()
+	bowl_model.scale = Vector3.ONE * BOWL_SCALE
+	bowl_model.position.y = BOWL_Y
+	viewport.add_child(bowl_model)
 	die = _piece(BoxShape3D.new(), Vector3(0.22, 0.22, 0.22), 0.3, Color(0.92, 0.9, 0.85), "box")
 	bone_a = _piece(CapsuleShape3D.new(), Vector3(0.06, 0.4, 0), 0.1, Color(0.95, 0.93, 0.86), "capsule")
 	bone_b = _piece(CapsuleShape3D.new(), Vector3(0.06, 0.4, 0), 0.1, Color(0.95, 0.93, 0.86), "capsule")
@@ -150,6 +177,7 @@ func _piece(shape: Shape3D, dims: Vector3, mass: float, color: Color, kind: Stri
 	mi.material_override = _mat(color)
 	rb.add_child(cs)
 	rb.add_child(mi)
+	_dress_piece(rb, mi, kind, dims, color)
 	viewport.add_child(rb)
 	_pieces.append(rb)
 	var l := Label3D.new()
@@ -164,36 +192,92 @@ func _piece(shape: Shape3D, dims: Vector3, mass: float, color: Color, kind: Stri
 	return rb
 
 ## Small marks so faces are readable: die pips as numbers, coin heads dot, rune letters.
+## Real models / materials over the physics shapes (shapes stay simple so readings stay exact).
+func _dress_piece(rb: RigidBody3D, mi: MeshInstance3D, kind: String, dims: Vector3, color: Color) -> void:
+	match kind:
+		"capsule":   # bone (Meshy model, 1 unit long along X)
+			mi.visible = false
+			var b: Node3D = load(MODELS + "bone_long.glb").instantiate() if ResourceLoader.exists(MODELS + "bone_long.glb") else null
+			if b:
+				b.scale = Vector3(1.0, 1.7, 1.7) * dims.y * 1.05   # a bit chunkier so it reads at bowl size
+				rb.add_child(b)
+			else:
+				mi.visible = true
+		"cylinder":  # coin (Meshy model, upright in XY -> lay it flat)
+			mi.visible = false
+			var c: Node3D = load(MODELS + "coin.glb").instantiate()
+			c.scale = Vector3.ONE * dims.x * 2.0
+			c.rotation.x = -PI / 2
+			rb.add_child(c)
+		"box":
+			if dims.x == dims.y:   # the die: pale birch with burnt-in pips
+				var m := StandardMaterial3D.new()
+				m.albedo_color = Color(0.93, 0.84, 0.66)
+				m.albedo_texture = _grain()
+				m.roughness = 0.75
+				mi.material_override = m
+			else:                  # rune stick: weathered stone
+				var m := StandardMaterial3D.new()
+				m.albedo_texture = load("res://assets/textures/ground/rock_albedo.jpg")
+				m.normal_enabled = true
+				m.normal_texture = load("res://assets/textures/ground/rock_normal.jpg")
+				m.uv1_triplanar = true
+				m.uv1_scale = Vector3.ONE * 3.0
+				m.albedo_color = Color(0.75, 0.75, 0.78)
+				mi.material_override = m
+
+func _grain() -> NoiseTexture2D:
+	var n := FastNoiseLite.new()
+	n.frequency = 0.02
+	n.fractal_octaves = 2
+	var t := NoiseTexture2D.new()
+	t.width = 128
+	t.height = 128
+	t.noise = n
+	var g := Gradient.new()
+	g.set_color(0, Color(0.85, 0.85, 0.85))
+	g.set_color(1, Color(1, 1, 1))
+	t.color_ramp = g
+	return t
+
+const PIPS := {1: [Vector2(0, 0)], 2: [Vector2(-1, -1), Vector2(1, 1)], 3: [Vector2(-1, -1), Vector2(0, 0), Vector2(1, 1)],
+	4: [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)],
+	5: [Vector2(-1, -1), Vector2(1, -1), Vector2(0, 0), Vector2(-1, 1), Vector2(1, 1)],
+	6: [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 0), Vector2(1, 0), Vector2(-1, 1), Vector2(1, 1)]}
+
 func _pip_marks() -> void:
-	var faces := {Vector3.UP: "1", Vector3.DOWN: "6", Vector3.RIGHT: "2", Vector3.LEFT: "5", Vector3.BACK: "3", Vector3.FORWARD: "4"}
-	for n in faces:
-		var l := Label3D.new()
-		l.text = faces[n]
-		l.font_size = 40
-		l.pixel_size = 0.003
-		l.modulate = Color(0.1, 0.1, 0.1)
-		l.position = n * 0.112
-		l.basis = Basis.looking_at(-n, Vector3.UP if absf(n.y) < 0.9 else Vector3.FORWARD)
-		die.add_child(l)
+	# burnt pips on the die, laid out on each face exactly as read_die() counts them
+	var faces := {Vector3.UP: 1, Vector3.DOWN: 6, Vector3.RIGHT: 2, Vector3.LEFT: 5, Vector3.BACK: 3, Vector3.FORWARD: 4}
+	var pm := StandardMaterial3D.new()
+	pm.albedo_color = Color(0.12, 0.07, 0.04)
+	pm.roughness = 1.0
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.022
+	disc.bottom_radius = 0.022
+	disc.height = 0.006
+	disc.radial_segments = 12
+	disc.material = pm
+	for n: Vector3 in faces:
+		var up := n
+		var t1 := Vector3.RIGHT if absf(n.x) < 0.9 else Vector3.BACK
+		var t2 := n.cross(t1)
+		for p: Vector2 in PIPS[faces[n]]:
+			var d := MeshInstance3D.new()
+			d.mesh = disc
+			d.basis = Basis(Quaternion(Vector3.UP, up)) if up != Vector3.DOWN else Basis(Vector3.RIGHT, PI)
+			d.position = n * 0.11 + (t1 * p.x + t2 * p.y) * 0.058
+			die.add_child(d)
 	var runes := {Vector3.UP: "ᚦ", Vector3.BACK: "ᛋ", Vector3.DOWN: "ᛉ", Vector3.FORWARD: "ᛁ"}
 	for n in runes:
 		var l := Label3D.new()
 		l.text = runes[n]
-		l.font_size = 40
+		l.font_size = 44
 		l.pixel_size = 0.003
-		l.modulate = Color(0.95, 0.85, 0.5)
+		l.modulate = Color(1.0, 0.72, 0.35)   # glowing carved rune
+		l.outline_size = 0
 		l.position = n * 0.042
 		l.basis = Basis.looking_at(-n, Vector3.UP if absf(n.y) < 0.9 else Vector3.FORWARD)
 		rune.add_child(l)
-	var head := MeshInstance3D.new()
-	var hm := CylinderMesh.new()
-	hm.top_radius = 0.06
-	hm.bottom_radius = 0.06
-	hm.height = 0.005
-	hm.material = _mat(Color(0.5, 0.3, 0.05))
-	head.mesh = hm
-	head.position.y = 0.016
-	coin.add_child(head)
 
 func _mat(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
