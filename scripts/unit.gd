@@ -58,6 +58,7 @@ var leash := 0.0 # > 0: hält die Stellung um den Posten
 var hold_t := 0.0 # Restdauer eines Banner-Befehls
 var flee_t := 0.0
 var flee_from := Vector3.ZERO
+var floor_hp := -999 # der Jarl fällt nicht, bevor seine nächste Phase begonnen hat
 var drown_t := 0.0
 var drowned := false
 var awake := true
@@ -192,7 +193,9 @@ func _move_toward(p: Vector3, delta: float, spd: float, stop: float) -> bool:
 	var nx := position.x + step.x
 	var nz := position.z + step.z
 	# Wer ins Wasser gestoßen wurde, darf frei zurück an Land
-	if map.is_walkable(nx, nz) or not map.is_walkable(position.x, position.z) or stuck_t > 0.4:
+	# Festgefahrene drängen sich an Pfählen und Felsen vorbei, aber nie ins Wasser
+	var dry: bool = map.terrain_height(nx, nz) >= 0.04 or map.on_bridge(nx, nz)
+	if map.is_walkable(nx, nz) or not map.is_walkable(position.x, position.z) or (stuck_t > 0.4 and dry):
 		position.x = nx
 		position.z = nz
 		stuck_t = maxf(0.0, stuck_t - delta)
@@ -316,7 +319,7 @@ func take_hit(dmg: int, from: Vector3, force := 1.0) -> void:
 	# Ein Schild (Rune) fängt Schaden zuerst ab
 	var absorbed := mini(shield, dmg)
 	shield -= absorbed
-	hp -= dmg - absorbed
+	hp = maxi(hp - (dmg - absorbed), floor_hp if dmg < 900 else -1)
 	flash = 1.0
 	var away := position - from
 	away.y = 0

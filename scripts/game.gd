@@ -37,7 +37,6 @@ const CLASSES := {
 const CLASS_ORDER := ["warrior", "spearman", "archer", "mage"]
 const ATTRS := [["hp", "Leben", "+4 Leben"], ["atk", "Angriff", "+15 % Schaden"], ["spd", "Tempo", "schlägt 8 % schneller"]]
 const ZONE_R := 1.3
-const TOWN := Vector2(-8.8, -6.3) # Dorfplatz des Heimatdorfs
 const TEAM_COLORS := [Color("f3ead2"), Color("d2362b")]
 const UNIT_NAMES := {"warrior": "Krieger", "spearman": "Speer", "archer": "Bogen", "mage": "Magier"}
 const DISC_SEGMENTS := {"warrior": 24, "spearman": 3, "archer": 4, "mage": 6}
@@ -92,6 +91,9 @@ var kills := 0
 var jarl: Unit
 var phase := 1
 var wells: Array[Dictionary] = []
+var trail: Array[Vector3] = [] # Spur des Trupps: Nachzügler laufen ihr nach statt quer durchs Wasser
+var nav_t := 0.0
+var back_i := -1
 var villagers := {}
 var focus_class := ""
 
@@ -162,6 +164,8 @@ var hold_class := ""
 var state_count := {}
 var verbose := false
 var quit_at_end := false
+var cam_fix := Vector3.INF # Prüfbilder: feste Kamera (x, z, Abstand)
+var dbg_t := 0.0
 
 
 func _ready() -> void:
@@ -328,11 +332,11 @@ func _refresh_hud() -> void:
 		S.MARCH:
 			ui_count.text = "%d Krieger   ·   %d Würfe%s" % [_allies().size(), throws, "   ·   nächster zählt doppelt" if next_mult > 1 else ""]
 			if armed:
-				ui_prompt.text = "%s: %s  ·  Tippe auf das Ziel" % [DICE[sel_type].name, DICE[sel_type].text]
+				ui_prompt.text = "%s: %s  ·  %s" % [DICE[sel_type].name, DICE[sel_type].text, "Tippe auf das Ziel" if touch else "Klick wirft, Rechtsklick legt zurück"]
 			elif throws <= 0:
 				ui_prompt.text = "Odins Würfe sind verbraucht"
 			elif cleared == 0 and tries <= 1:
-				ui_prompt.text = "Führe den Trupp mit WASD oder tippe auf den Boden  ·  Würfel antippen hält die Zeit an"
+				ui_prompt.text = "Tippe auf den Boden, um den Trupp zu führen  ·  Würfel antippen hält die Zeit an" if touch else "WASD führt den Trupp  ·  Tasten 1 bis 6 wählen einen Würfel, die Maus zielt und wirft"
 			else:
 				ui_prompt.text = ""
 		S.VICTORY:
@@ -480,7 +484,7 @@ func _free_spot(s: float, across: float) -> Vector3:
 
 
 func _village_center() -> Vector3:
-	return _ground(Vector3(TOWN.x, 0, TOWN.y + 0.6))
+	return _ground(Vector3(map.town_a.x, 0, map.town_a.y + 0.6))
 
 
 func _build_village() -> void:
@@ -489,14 +493,14 @@ func _build_village() -> void:
 	for i in CLASS_ORDER.size():
 		var c: String = CLASS_ORDER[i]
 		var sp: Vector2 = spots[i]
-		var pos := _ground(Vector3(TOWN.x + sp.x, 0, TOWN.y + sp.y))
+		var pos := _ground(Vector3(map.town_a.x + sp.x, 0, map.town_a.y + sp.y))
 		var node := Node3D.new()
 		add_child(node)
 		node.global_position = pos
 		var model := CharFactory.make(c)
 		model.scale = Vector3.ONE * 0.95
 		node.add_child(model)
-		var to_road := Vector3(TOWN.x, 0, TOWN.y + 3.0) - pos
+		var to_road := Vector3(map.town_a.x, 0, map.town_a.y + 3.0) - pos
 		node.rotation.y = atan2(to_road.x, to_road.z)
 		var anim: AnimationPlayer = model.get_node_or_null("Anim")
 		if anim and anim.has_animation("idle"):
@@ -668,7 +672,10 @@ func _start_raid() -> void:
 	_sound(3, 0.8, 0.7)
 	_set_state(S.MARCH)
 	if tries <= 1 and not auto:
-		_brief("So führt Odin", "WASD oder ein Tipp auf den Boden führt den Trupp. Deine Leute kämpfen von selbst.", "Tippe unten auf einen Würfel: die Zeit steht still. Tippe dann auf das Ziel. Du hast %d Würfe." % THROWS)
+		if touch:
+			_brief("So führt Odin", "Ein Tipp auf den Boden führt den Trupp. Deine Leute kämpfen von selbst.", "Tippe unten auf einen Würfel: die Zeit steht still. Tippe dann auf das Ziel. Du hast %d Würfe." % THROWS)
+		else:
+			_brief("So führt Odin", "WASD führt den ganzen Trupp. Deine Leute kämpfen von selbst.", "Die Würfel sind davon getrennt: Tasten 1 bis 6 wählen, die Maus zielt, ein Klick wirft. Du hast %d Würfe." % THROWS)
 
 
 func _spawn_party() -> void:
@@ -725,6 +732,32 @@ func _spawn_party() -> void:
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	raven.add_child(ring)
 	raven.global_position = rally + Vector3(0, 0.1, 0)
+	raven.visible = false
+
+
+func _line_free(a: Vector3, b: Vector3, fine := 0.12) -> bool:
+	## Ist der gerade Weg begehbar (kein Wasser, kein Zaun, kein Fels)?
+	var d := Vector2(b.x - a.x, b.z - a.z)
+	var n := maxi(1, int(ceil(d.length() / fine)))
+	for i in range(1, n + 1):
+		var q := Vector2(a.x, a.z) + d * (float(i) / n)
+		if not map.is_walkable(q.x, q.y):
+			return false
+	return true
+
+
+func _trail_point(from: Vector3) -> Vector3:
+	## Der vorderste Punkt der Truppspur, den man von hier auf geradem Weg erreicht
+	var best := trail.size() - 1
+	var bd := 1e9
+	for i in range(trail.size() - 1, -1, -2):
+		var d := Vector2(trail[i].x - from.x, trail[i].z - from.z).length()
+		if d < bd:
+			bd = d
+			best = i
+		if d < 7.0 and _line_free(from, trail[i]):
+			return trail[i]
+	return trail[best] if not trail.is_empty() else rally
 
 
 func _slot_pos(i: int) -> Vector3:
@@ -758,60 +791,36 @@ func _add(g: Dictionary, kind: String, s: float, across: float, sleeping := true
 func _spawn_world() -> void:
 	## Der feste Ablauf der Karte: sichtbare Trupps, Hinterhalte, Brunnen, der Jarl.
 	## Er ist jedes Mal gleich: man lernt ihn kennen und versucht es besser.
-	var g := _group("scouts", "Späher am Waldrand", 7.2, 0.0, "throws", false)
-	for a: float in [-0.9, -0.3, 0.3, 0.9]:
-		_add(g, "saxon", 7.2, a)
-	_group("ambush1", "Hinterhalt im Wald", 10.6, 0.0, "mult", true)
-	g = _group("wall", "Schildwall auf der Brücke", 15.6, 0.0, "throws", false)
+	var fs := _path_s_of(Vector3(map.arena.x, 0, map.arena.y)) # Mitte des Schlachtfelds
+	var bs := _path_s_of(Vector3(-map.BRIDGE_HALF - 0.4, 0, map.BRIDGE_Z)) # Anfang der Brücke
+	var g := _group("field", "Sachsen auf dem Schlachtfeld", fs + 0.4, 0.0, "throws", false)
+	for a: float in [-1.5, -0.75, 0.0, 0.75, 1.5]:
+		_add(g, "saxon", fs + 0.6 + absf(a) * 0.2, a)
+	_group("ambush1", "Hinterhalt an der Palisade", fs + 2.6, 0.0, "mult", true)
+	g = _group("wall", "Schildwall auf der Brücke", bs + 1.4, 0.0, "throws", false)
 	for row in 2:
 		for a: float in [-0.42, 0.42]:
-			_add(g, "saxon", 15.1 + row * 0.7, a)
-	_add(g, "brute", 17.0, 0.0)
-	_add(g, "saxon", 17.8, -0.4)
-	_add(g, "saxon", 17.8, 0.4)
-	_group("ambush2", "Hinterhalt am Ufer", 20.2, 0.0, "die", true)
-	g = _group("guard", "Wache vor dem Dorf", 24.6, 0.0, "mult", false)
+			_add(g, "saxon", bs + 0.9 + row * 0.7, a)
+	_add(g, "brute", bs + 2.8, 0.0)
+	_add(g, "saxon", bs + 3.6, -0.4)
+	_add(g, "saxon", bs + 3.6, 0.4)
+	_group("ambush2", "Hinterhalt am Ufer", bs + 6.2, 0.0, "die", true)
+	g = _group("guard", "Wache vor dem Dorf", bs + 10.4, 0.0, "mult", false)
 	for a: float in [-1.0, -0.35, 0.35, 1.0]:
-		_add(g, "saxon", 24.4, a)
-	_add(g, "brute", 25.2, -0.5)
-	_add(g, "brute", 25.2, 0.5)
-	g = _group("boss", "Jarl Æthelred", 29.2, -0.8, "", false)
-	jarl = _add(g, "brute", 29.4, -1.0)
+		_add(g, "saxon", bs + 10.2, a)
+	_add(g, "brute", bs + 11.0, -0.5)
+	_add(g, "brute", bs + 11.0, 0.5)
+	g = _group("boss", "Jarl Æthelred", path_len - 0.6, -0.8, "", false)
+	jarl = _add(g, "brute", path_len - 0.4, -1.0)
 	jarl.base_scale *= 1.35
 	jarl.max_hp = 230 + level * 30
 	jarl.hp = jarl.max_hp
+	jarl.floor_hp = int(jarl.max_hp * 0.5)
 	jarl.atk = 6
 	for a: float in [-1.8, -0.9, 0.0, 0.9]:
-		_add(g, "saxon", 28.5, a - 0.6)
-	# Heilbrunnen
-	for w: Array in [[12.6, 1.7], [22.3, -1.5]]:
-		var p := _free_spot(w[0], w[1])
-		var stone := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.42
-		cyl.bottom_radius = 0.5
-		cyl.height = 0.3
-		cyl.radial_segments = 9
-		stone.mesh = cyl
-		var sm := StandardMaterial3D.new()
-		sm.albedo_color = Color("8d8f96")
-		sm.roughness = 1.0
-		stone.material_override = sm
-		add_child(stone)
-		stone.global_position = p + Vector3(0, 0.15, 0)
-		var water := MeshInstance3D.new()
-		var wc := CylinderMesh.new()
-		wc.top_radius = 0.34
-		wc.bottom_radius = 0.34
-		wc.height = 0.04
-		wc.radial_segments = 9
-		water.mesh = wc
-		var wm := StandardMaterial3D.new()
-		wm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		wm.albedo_color = Color(0.6, 1.5, 1.2)
-		water.material_override = wm
-		add_child(water)
-		water.global_position = p + Vector3(0, 0.3, 0)
+		_add(g, "saxon", path_len - 1.3, a - 0.6)
+	# Heilbrunnen (die Brunnen selbst stehen auf der Karte)
+	for p: Vector3 in map.well_spots:
 		var glow := _mark(field_tex, 1.5, Color(0.5, 1.3, 1.0), p, 0.08)
 		_fade(glow, 0.22, 0.5)
 		var sign := Label3D.new()
@@ -824,8 +833,8 @@ func _spawn_world() -> void:
 		sign.outline_modulate = Color(0, 0, 0, 0.8)
 		sign.outline_size = 10
 		add_child(sign)
-		sign.global_position = p + Vector3(0, 1.0, 0)
-		wells.append({"pos": p, "left": 80.0, "mat": wm, "glow": glow, "sign": sign, "acc": 0.0})
+		sign.global_position = p + Vector3(0, 1.35, 0)
+		wells.append({"pos": p, "left": 80.0, "glow": glow, "sign": sign, "acc": 0.0})
 
 
 func _spring_ambush(g: Dictionary) -> void:
@@ -918,19 +927,36 @@ func _tick_raid(delta: float) -> void:
 			mv = mv.normalized()
 	if mv.length() > 0.1:
 		var step := mv * 2.1 * delta
-		if map.is_walkable(rally.x + step.x, rally.z + step.z):
-			rally += step
-		elif map.is_walkable(rally.x + step.x, rally.z):
-			rally.x += step.x
-		elif map.is_walkable(rally.x, rally.z + step.z):
-			rally.z += step.z
-		elif not auto:
+		# Kleine Hindernisse umgeht der Trupp von selbst: erst geradeaus, dann immer schräger
+		var moved := false
+		for ang: float in [0.0, 0.5, -0.5, 1.0, -1.0, 1.45, -1.45]:
+			var st := step.rotated(Vector3.UP, ang)
+			if map.is_walkable(rally.x + st.x, rally.z + st.z):
+				rally += st
+				moved = true
+				break
+		if not moved and not auto:
 			move_to = Vector3.INF
 		rally = _ground(rally)
 		rally_dir = rally_dir.lerp(mv, minf(1.0, delta * 6.0)).normalized()
 	raven.global_position = rally + Vector3(0, 0.1, 0)
+	if trail.is_empty() or rally.distance_to(trail[-1]) > 0.4:
+		trail.append(rally)
+		if trail.size() > 500:
+			trail.pop_front()
+	nav_t -= delta
+	var renav := nav_t <= 0.0
+	if renav:
+		nav_t = 0.25
 	for u in allies:
-		u.post = _slot_pos(u.get_meta("slot"))
+		var slot := _slot_pos(u.get_meta("slot"))
+		if Vector2(u.position.x - slot.x, u.position.z - slot.z).length() < 1.4:
+			u.set_meta("way", Vector3.INF)
+			u.post = slot
+			continue
+		if renav or u.get_meta("way", Vector3.INF) == Vector3.INF:
+			u.set_meta("way", slot if _line_free(u.position, slot) else _trail_point(u.position))
+		u.post = u.get_meta("way")
 	# Trupps erwachen, wenn man ihnen nahe kommt; Hinterhalte springen auf
 	for g: Dictionary in groups:
 		if g.done:
@@ -987,7 +1013,6 @@ func _tick_raid(delta: float) -> void:
 				w.left = float(w.left) - h
 				_pop(u.position + Vector3(0, 0.9, 0), "+%d" % h, Color("9fe8d0"), 0.24, 0.3)
 		if float(w.left) <= 0.0:
-			(w.mat as StandardMaterial3D).albedo_color = Color(0.25, 0.3, 0.32)
 			_fade(w.glow, 0.0, 1.0)
 			(w.sign as Label3D).text = "Brunnen versiegt"
 			(w.sign as Label3D).modulate = Color("8d8f96")
@@ -1002,6 +1027,7 @@ func _tick_boss() -> void:
 	var gate := _free_spot(path_len - 0.5, -0.4)
 	if phase == 1 and f < 0.66:
 		phase = 2
+		jarl.floor_hp = int(jarl.max_hp * 0.2)
 		_brief("Zweite Phase: das Horn", "Der Jarl ruft seine Hauskerle aus dem Dorf und hebt den Schild.", "Fluch und Furcht halten die Verstärkung auf.")
 		jarl.shield += 30
 		for k in 5 + level / 2:
@@ -1013,6 +1039,7 @@ func _tick_boss() -> void:
 		_sound(3, 1.0, 0.5)
 	elif phase == 2 and f < 0.33:
 		phase = 3
+		jarl.floor_hp = -999
 		_brief("Dritte Phase: Blutrausch", "Der Jarl wirft den Schild fort. Er schlägt schneller und härter, zwei Hünen stürmen heran.", "Jetzt alles, was du noch hast.")
 		jarl.atk += 3
 		jarl.base_cd *= 0.65
@@ -1393,6 +1420,9 @@ func _update_camera(k: float) -> void:
 		return
 	dist = lerpf(dist, dist_target, k * 0.6)
 	follow = follow.lerp(_focus_target(), k * 0.5)
+	if cam_fix != Vector3.INF:
+		follow = _ground(Vector3(cam_fix.x, 0, cam_fix.y))
+		dist = cam_fix.z
 	var dir := Vector3(0, 0, 1).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	cam.global_transform = Transform3D(Basis.looking_at(-dir, Vector3.UP), follow + dir * dist)
 	cam.h_offset = randf_range(-1, 1) * shake * 0.3
@@ -1584,9 +1614,14 @@ func _pop_in(u: Unit) -> void:
 
 func _time() -> void:
 	## Solange ein Würfel gewählt ist oder eine Ansage läuft, steht die Zeit fast still
-	Engine.time_scale = base_speed * (0.04 if (armed or briefing) and state == S.MARCH else 1.0)
+	var slow := 1.0
+	if state == S.MARCH and briefing:
+		slow = 0.04
+	elif state == S.MARCH and armed:
+		slow = 0.04 if touch else 0.35
+	Engine.time_scale = base_speed * slow
 	if ui_dim:
-		ui_dim.visible = (armed or briefing) and state == S.MARCH
+		ui_dim.visible = state == S.MARCH and (briefing or (armed and touch))
 
 
 func _select(type: String) -> void:
@@ -2289,13 +2324,16 @@ func _unhandled_input(e: InputEvent) -> void:
 					pressing = true
 				elif pressing:
 					_fire()
-			elif e.pressed:
-				# Tipp auf den Boden: der Trupp zieht dorthin
+			elif e.pressed and touch:
+				# Tipp auf den Boden: der Trupp zieht dorthin (nur mit Berührung; am Rechner führt WASD)
 				var p := _aim_point(e.position)
 				if map.is_walkable(p.x, p.z):
 					move_to = p
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
-			dragging = e.pressed
+			if armed and e.pressed:
+				_disarm()
+			else:
+				dragging = e.pressed
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
 			dist_target = maxf(18.0, dist_target - 4.0)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
@@ -2331,32 +2369,62 @@ func _physics_process(delta: float) -> void:
 		_refresh_hud()
 
 
+func _auto_route(goal: Vector3) -> Vector3:
+	## Steht etwas im Weg (Palisade, Fluss), geht die Automatik ihre eigene Spur zurück
+	if _line_free(rally, goal, 0.03):
+		back_i = -1
+		return goal
+	if back_i < 0:
+		back_i = trail.size() - 1
+	while back_i > 0 and rally.distance_to(trail[back_i]) < 0.3:
+		back_i -= 1
+	return trail[back_i]
+
+
 func _auto(delta: float) -> void:
 	## Automatik für Tests: führt den Trupp den Weg entlang, rastet am Brunnen, wirft ins Getümmel
 	if not auto or state != S.MARCH:
 		return
 	var allies := _allies()
+	if verbose:
+		dbg_t += delta
+		if dbg_t > 6.0:
+			dbg_t = 0.0
+			print('DBG t=%.0f rally=(%.1f,%.1f) s=%.1f/%.1f threat=%s allies=%d foes=%d kills=%d throws=%d goal=%s' % [t, rally.x, rally.z, _path_s_of(rally), path_len, str(threat), allies.size(), _foes().size(), kills, throws, str(move_to)])
 	var c := _centroid(allies)
 	var hurt := 0.0
 	for u in allies:
 		hurt += 1.0 - float(u.hp) / u.max_hp
 	hurt /= maxf(1.0, allies.size())
+	var ahead := _ground(_path_pos(minf(path_len - 1.2, _path_s_of(rally) + 1.2)))
 	if not threat:
-		var goal := _ground(_path_pos(minf(path_len - 1.2, _path_s_of(rally) + 1.2)))
+		var goal := ahead
 		for w: Dictionary in wells:
 			var wp: Vector3 = w.pos
-			if float(w.left) > 0.0 and hurt > 0.2 and wp.distance_to(rally) < 6.0:
-				goal = wp
-		move_to = goal
+			if float(w.left) > 0.0 and hurt > 0.2 and wp.distance_to(rally) < 4.5 and float(w.get("waited", 0.0)) < 8.0:
+				# neben den Brunnen stellen, nicht hinein (er ist ein Hindernis)
+				var off := rally - wp
+				off.y = 0
+				var beside := _ground(wp + off.normalized() * 0.95)
+				if not _line_free(rally, beside, 0.03):
+					continue
+				goal = beside
+				if wp.distance_to(rally) < 1.4:
+					w["waited"] = float(w.get("waited", 0.0)) + delta
+		move_to = _auto_route(goal)
 	else:
-		# Stehen die Feinde außer Reichweite, geht der Trupp auf sie zu
+		# Stehen die Feinde außer Reichweite, geht der Trupp auf sie zu: direkt, oder über den Weg
 		move_to = Vector3.INF
 		var nearest: Unit = null
 		for u in _foes():
 			if nearest == null or u.position.distance_to(rally) < nearest.position.distance_to(rally):
 				nearest = u
 		if nearest != null and nearest.position.distance_to(rally) > 2.6:
-			move_to = nearest.position
+			if _line_free(rally, nearest.position, 0.03):
+				back_i = -1
+				move_to = nearest.position
+			else:
+				move_to = _auto_route(ahead)
 	if hold_aim:
 		if not armed and threat:
 			_select(tray_types[0])
@@ -2445,6 +2513,9 @@ func _read_args() -> void:
 			Engine.time_scale = base_speed
 		elif a == "--auto":
 			auto = true
+		elif a.begins_with("--cam="):
+			var c := a.substr(6).split(",")
+			cam_fix = Vector3(float(c[0]), float(c[1]), float(c[2]))
 		elif a == "--log":
 			verbose = true
 		elif a == "--quit-at-end":

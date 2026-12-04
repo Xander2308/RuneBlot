@@ -1,6 +1,7 @@
 class_name BattleMap
 extends Node3D
-## Kampfkarte: zwei Inseln mit Palisadendörfern, Hafenbucht, Brücke, Wälder.
+## Kampfkarte: eine Insel, vom Fluss geteilt. Heimatdorf oben links, Schlachtfeld-Terrasse
+## in der Mitte, Hafenbucht im Norden, Feinddorf rechts, Weiden mit Vieh.
 ## Alles prozedural (Low-Poly-Facetten mit Vertex-Farben), Gelände als
 ## unregelmäßiges Dreiecksnetz. Wasser y = 0, Land innerhalb r = 15.
 ## Kamera der Spielszene schaut von +Z (Süden) nach -Z.
@@ -12,9 +13,10 @@ const LAND_R := 15.0
 const WATER_R := 17.9
 const H_LOW := 0.8 # Wiesenniveau
 const H_HIGH := 1.95 # Plateau der Dörfer
+const H_MID := 1.5 # Terrasse des Schlachtfelds
 const DECK_Y := H_LOW + 0.07
 const BRIDGE_Z := 6.5
-const BRIDGE_HALF := 2.55 # halbe Länge entlang X
+const BRIDGE_HALF := 1.55 # halbe Länge entlang X
 const BRIDGE_W := 1.5
 const MODELS := "res://assets/models/battle/"
 
@@ -49,6 +51,11 @@ var town_b := Vector2(9.3, -5.4)
 var town_r := 3.2
 var gate_a := Vector2.ZERO
 var gate_b := Vector2.ZERO
+# Das Schlachtfeld in der Mitte: freier, festgetretener Platz mit Palisade zum Fluss hin
+var arena := Vector2(-5.1, 3.3)
+var arena_r := 3.3
+var well_spots: Array[Vector3] = []
+const PACK := "res://assets/models/pack/"
 
 var _rng := RandomNumberGenerator.new()
 var _noise := FastNoiseLite.new()
@@ -95,7 +102,7 @@ func build() -> void:
 
 	var stages: Array[Callable] = [_define_shapes, _define_path, _build_mesh_points, _build_terrain,
 		_finalize_path, _build_sun, _build_water, _build_bridge, _build_towns, _build_harbor,
-		_build_countryside, _build_forest, _build_scatter]
+		_build_countryside, _build_arena, _build_pastures, _build_forest, _build_scatter, _build_greens]
 	var times := PackedStringArray()
 	for st in stages:
 		var ts := Time.get_ticks_usec()
@@ -116,8 +123,8 @@ func _define_shapes() -> void:
 		Vector2(-1.6, -13.4), Vector2(1.6, -13.3), Vector2(4.2, -12.6), Vector2(5.6, -11.8),
 		Vector2(5.2, -10.9), Vector2(3.2, -10.6), Vector2(0.6, -10.2), Vector2(-1.8, -9.4),
 		Vector2(-3.6, -8.0), Vector2(-4.4, -5.8), Vector2(-4.3, -3.2), Vector2(-3.4, -1.0),
-		Vector2(-2.0, 1.2), Vector2(-1.3, 3.4), Vector2(-1.15, 5.0), Vector2(-1.15, 6.5),
-		Vector2(-1.4, 8.2), Vector2(-2.3, 10.0), Vector2(-3.9, 11.6), Vector2(-6.3, 12.6),
+		Vector2(-2.0, 1.2), Vector2(-1.05, 3.2), Vector2(-0.7, 5.0), Vector2(-0.7, 6.5),
+		Vector2(-0.95, 8.2), Vector2(-1.75, 9.9), Vector2(-2.75, 11.2), Vector2(-3.7, 12.5), Vector2(-6.3, 12.6),
 		Vector2(-8.6, 11.4), Vector2(-11.0, 9.0), Vector2(-12.8, 6.1), Vector2(-13.8, 2.5),
 		Vector2(-14.0, -1.0), Vector2(-13.6, -4.2),
 	])
@@ -125,9 +132,10 @@ func _define_shapes() -> void:
 	var right := PackedVector2Array([
 		Vector2(6.6, -9.4), Vector2(8.6, -10.6), Vector2(10.8, -9.2), Vector2(12.6, -6.4),
 		Vector2(13.8, -2.8), Vector2(14.0, 0.6), Vector2(13.5, 3.3), Vector2(12.4, 4.5),
-		Vector2(12.5, 6.2), Vector2(11.0, 8.0), Vector2(8.0, 9.4), Vector2(5.0, 9.6),
-		Vector2(2.6, 8.7), Vector2(1.15, 6.5),
-		Vector2(1.3, 4.2), Vector2(2.2, 1.6), Vector2(3.6, -0.6), Vector2(4.6, -3.0),
+		Vector2(12.5, 6.2), Vector2(11.0, 8.2), Vector2(8.2, 10.0), Vector2(5.2, 11.2),
+		Vector2(2.6, 12.2), Vector2(0.4, 12.9), Vector2(-1.2, 13.1), Vector2(-2.0, 12.5),
+		Vector2(-1.25, 11.2), Vector2(-0.3, 9.9), Vector2(0.5, 8.2), Vector2(0.7, 6.5),
+		Vector2(0.7, 4.8), Vector2(1.3, 2.8), Vector2(2.6, 0.8), Vector2(3.8, -1.2), Vector2(4.6, -3.0),
 		Vector2(5.0, -5.6), Vector2(5.4, -8.0),
 	])
 	var plat_a := PackedVector2Array([
@@ -140,15 +148,8 @@ func _define_shapes() -> void:
 		Vector2(5.7, -7.0), Vector2(5.6, -4.4), Vector2(5.9, -2.0), Vector2(6.9, -0.4),
 		Vector2(8.6, 0.1), Vector2(10.6, 0.0), Vector2(12.8, 0.6),
 	])
-	# kleines Felseneiland vor der Kanalmündung (Vordergrund)
-	var islet := PackedVector2Array()
-	for i in 10:
-		var a := TAU * i / 10.0
-		var rr := 1.25 + 0.25 * sin(a * 3.0 + 1.0)
-		islet.append(Vector2(0.9, 12.9) + Vector2(cos(a) * rr * 1.25, sin(a) * rr * 0.85))
 	for poly: PackedVector2Array in [left, right]:
 		_coasts.append(_smooth_closed(poly, 0.6))
-	_coasts.append(_smooth_closed(islet, 0.15))
 	for poly: PackedVector2Array in [plat_a, plat_b]:
 		_plateaus.append(_smooth_closed(poly, 0.35))
 	for poly: PackedVector2Array in _coasts:
@@ -179,6 +180,8 @@ func _smooth_closed(poly: PackedVector2Array, wobble: float) -> PackedVector2Arr
 		var calm := clampf((absf(v.y - BRIDGE_Z) - 1.5) / 2.0, 0.0, 1.0)
 		if absf(v.x) > 4.0:
 			calm = 1.0
+		elif v.y > 2.0:
+			calm = minf(calm, 0.2) # Flussufer bleiben ruhig, sonst wächst der Fluss zu
 		calm *= clampf((14.5 - v.length()) / 0.8, 0.35, 1.0)
 		var w := _noise2.get_noise_2d(v.x * 0.45, v.y * 0.45) + _noise2.get_noise_2d(v.x * 1.6 + 40.0, v.y * 1.6) * 0.35
 		out[i] = v + n * w * wobble * calm
@@ -299,6 +302,9 @@ func _raw_height(p: Vector2) -> float:
 	var top := H_LOW + n * 0.16 + _hills(p)
 	var plat := _pw(dp, PLAT_X, PLAT_Y)
 	top = lerpf(top, H_HIGH + n * 0.07, plat)
+	# Schlachtfeld: eigene Terrasse zwischen Dorfplateau und Wiesen
+	var mesa := 1.0 - smoothstep(arena_r + 0.35, arena_r + 0.8, p.distance_to(arena))
+	top = maxf(top, lerpf(top, H_MID + n * 0.05, mesa))
 	var h := _coast_profile(dc, top)
 	if _carve and dc > 0.5:
 		var pr := _path_query(p)
@@ -350,7 +356,7 @@ func _define_path() -> void:
 	gate_b = town_b + Vector2(-0.2, 0.98).normalized() * town_r
 	var ctrl := PackedVector2Array([
 		gate_a, gate_a + Vector2(0.3, 1.1), Vector2(-6.95, -1.0), Vector2(-7.05, 0.8),
-		Vector2(-7.0, 2.6), Vector2(-6.5, 4.4), Vector2(-5.3, 5.8), Vector2(-3.8, 6.45),
+		Vector2(-6.7, 2.2), Vector2(-5.5, 3.3), Vector2(-4.4, 4.7), Vector2(-3.55, 6.05),
 		Vector2(-BRIDGE_HALF, BRIDGE_Z), Vector2(BRIDGE_HALF, BRIDGE_Z),
 		Vector2(3.5, 6.35), Vector2(4.5, 5.75), Vector2(5.7, 5.0), Vector2(6.8, 4.1),
 		Vector2(7.6, 2.8), Vector2(8.1, 1.0), Vector2(8.45, -0.6), gate_b + Vector2(-0.05, 1.1), gate_b,
@@ -436,7 +442,7 @@ func _path_profile() -> void:
 	fixed.resize(n)
 	for i in n:
 		var p := Vector2(path[i].x, path[i].z)
-		if on_bridge(p.x, p.y) and absf(p.x) < 2.15:
+		if on_bridge(p.x, p.y) and absf(p.x) < BRIDGE_HALF - 0.4:
 			y[i] = DECK_Y
 			fixed[i] = 1
 		elif i < 8 or i >= n - 8:
@@ -505,6 +511,7 @@ func _finalize_path() -> void:
 		_clear.append(Vector3(w.x, w.z, 2.6))
 	_clear.append(Vector3(start_spot.x, start_spot.z, 2.0))
 	_clear.append(Vector3(goal_spot.x, goal_spot.z, 1.6))
+	_clear.append(Vector3(arena.x, arena.y, arena_r + 0.5))
 
 
 # =============================================================================
@@ -733,6 +740,9 @@ func _dirt_amount(p: Vector2) -> float:
 		for i in tr.size() - 1:
 			td = minf(td, _seg_dist(p, tr[i], tr[i + 1]))
 		d = maxf(d, (1.0 - smoothstep(0.12 + jag * 0.4, 0.27 + jag * 0.4, td)) * 0.7)
+	# Schlachtfeld: festgetretene Erde
+	var ra := p.distance_to(arena)
+	d = maxf(d, (1.0 - smoothstep(arena_r - 0.9 + jag * 4.0, arena_r - 0.2 + jag * 4.0, ra)) * 0.9)
 	# Dorfplätze
 	for tc: Vector2 in [town_a, town_b]:
 		var r := p.distance_to(tc + Vector2(0.3, 1.0))
@@ -1209,7 +1219,7 @@ func _build_bridge() -> void:
 		_box(st, Transform3D(Basis(Vector3.FORWARD, 0.01), Vector3(0, y + 0.46, zr)), Vector3(BRIDGE_HALF * 2.0 - 0.2, 0.07, 0.07), C_WOOD)
 		_box(st, Transform3D(Basis(), Vector3(0, y + 0.22, zr)), Vector3(BRIDGE_HALF * 2.0 - 0.2, 0.05, 0.05), C_WOOD_DARK)
 	# Stützpfähle im Wasser
-	for p: float in [-0.9, 0.0, 0.9]:
+	for p: float in [-0.5, 0.5]:
 		for s: float in [-0.5, 0.5]:
 			var zz := BRIDGE_Z + s * BRIDGE_W * 0.7
 			_box(st, Transform3D(Basis(), Vector3(p, (y - 0.15 - 0.6) * 0.5, zz)), Vector3(0.13, y + 0.45, 0.13), C_WOOD_DARK)
@@ -1244,6 +1254,14 @@ func _build_towns() -> void:
 	_prop("barrels", a + Vector2(-0.55, 2.05), 0.4, 0.8)
 	_prop("crates", a + Vector2(-1.45, 2.25), 1.0, 0.72)
 	_prop("firewood", a + Vector2(-2.55, -0.25), 1.3, 0.8)
+	_pack("cart", a + Vector2(1.25, 1.75), 0.6, 1.0, 0.3)
+	_pack("brazier", a + Vector2(-0.95, -0.15), 0.0, 1.0, 0.12)
+	_pack("rack_hide", a + Vector2(2.35, -1.75), -0.6, 1.0, 0.3)
+	_pack("pot", a + Vector2(1.75, 1.3), 0.3, 1.0, 0.12)
+	_pack("jug", a + Vector2(2.05, 1.5), 1.2, 1.0, 0.1)
+	_pack("logs_tipi", a + Vector2(-2.3, 2.0), 0.5, 1.0, 0.25)
+	_pack("lantern", a + Vector2(0.75, 2.25), 0.4, 1.0, 0.1)
+	_pack("sign_a", gate_a + Vector2(0.9, 0.9), 0.8, 1.0, 0.1)
 	# --- Dorf B (rechts) ---
 	var b := town_b
 	_house("longhouse", b + Vector2(0.0, -1.45), 0.05, 0.72)
@@ -1258,6 +1276,10 @@ func _build_towns() -> void:
 	_campfire(b + Vector2(-0.45, 0.35))
 	_prop("barrels", b + Vector2(2.3, -1.25), 0.0, 0.8)
 	_prop("crates", b + Vector2(1.2, 2.3), 0.6, 0.7)
+	_pack("brazier", b + Vector2(0.5, 0.6), 0.0, 1.0, 0.12)
+	_pack("rack_b", b + Vector2(1.5, -1.9), 0.4, 1.0, 0.3)
+	_pack("logs_a", b + Vector2(-1.0, 2.3), 0.9, 1.0, 0.3)
+	_pack("sign_b", gate_b + Vector2(-0.9, 0.8), -0.6, 1.0, 0.1)
 
 
 func _palisade(st: SurfaceTool, c: Vector2, gate: Vector2) -> void:
@@ -1579,6 +1601,210 @@ func _build_countryside() -> void:
 
 
 # =============================================================================
+# Schlachtfeld, Weiden, Requisiten aus dem Fundus
+# =============================================================================
+
+func _pack(model: String, p: Vector2, rot: float, scl: float, block_r := 0.0, sink := 0.03) -> Node3D:
+	## Requisit aus dem zugekauften Fundus (schon im Facetten-Stil)
+	if block_r > 0.0:
+		# Hindernisse nie auf den Weg stellen: notfalls zur Seite rücken
+		var near := _nearest_on_path(p)
+		var q := Vector2(near.x, near.z)
+		var need := block_r + 0.85
+		if p.distance_to(q) < need:
+			var away := p - q
+			if away.length() < 0.05:
+				away = Vector2(1, 0)
+			p = q + away.normalized() * need
+	var scene: PackedScene = load(PACK + model + ".glb")
+	var n := scene.instantiate() as Node3D
+	n.position = Vector3(p.x, _ground_min(p, 0.2) - sink, p.y)
+	n.rotation.y = rot
+	n.scale = Vector3.ONE * scl
+	add_child(n)
+	_fix_materials(n)
+	if block_r > 0.0:
+		_block(p, block_r)
+		_add_cyl_body(Vector3(p.x, terrain_height(p.x, p.y) + 0.25, p.y), block_r, 0.5)
+	return n
+
+
+func _fence_line(a: Vector2, b: Vector2, gate_at := -1) -> void:
+	var seg := 0.66
+	var n := maxi(1, int(round(a.distance_to(b) / seg)))
+	var dir := (b - a) / n
+	for i in n:
+		if i == gate_at:
+			continue
+		var c := a + dir * (i + 0.5)
+		var model: String = ["fence_a", "fence_b", "fence_c", "fence_d"][_rng.randi() % 4]
+		_pack(model, c, -dir.angle(), dir.length() / seg, 0.3)
+
+
+func _paddock(c: Vector2, size: Vector2, rot: float, gate_side: int) -> void:
+	## Eingezäunte Weide
+	var ax := Vector2(cos(rot), sin(rot)) * size.x * 0.5
+	var ay := Vector2(-sin(rot), cos(rot)) * size.y * 0.5
+	var corners := [c - ax - ay, c + ax - ay, c + ax + ay, c - ax + ay]
+	for i in 4:
+		_fence_line(corners[i], corners[(i + 1) % 4], 1 if i == gate_side else -1)
+	_clear.append(Vector3(c.x, c.y, size.length() * 0.5 + 0.3))
+
+
+func _animal(kind: String, p: Vector2, rot: float) -> void:
+	## Schaf oder Kuh aus ein paar Klötzen, im selben Facetten-Stil wie die Insel
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cow := kind == "cow"
+	var s := 1.0 if cow else 0.62
+	var body := Vector3(0.5, 0.25, 0.23) * s
+	var leg := 0.17 * s
+	var coat := Color("efe9dc")
+	if cow:
+		coat = [Color("f1ece2"), Color("7a4a2c"), Color("3a2c26")][_rng.randi() % 3]
+	var dark := Color("2f2824")
+	var base := Transform3D(Basis(Vector3.UP, rot), Vector3(p.x, terrain_height(p.x, p.y), p.y))
+	_box(st, base * Transform3D(Basis(), Vector3(0, leg + body.y * 0.5, 0)), body, coat, 0.05)
+	if cow and coat.r > 0.8:
+		# Flecken
+		for k in 3:
+			var o := Vector3(_rng.randf_range(-0.16, 0.16), leg + body.y * _rng.randf_range(0.45, 0.8), (-1.0 if k % 2 == 0 else 1.0) * body.z * 0.5)
+			_box(st, base * Transform3D(Basis(), o), Vector3(_rng.randf_range(0.1, 0.18), 0.1, 0.02), dark, 0.02)
+	if not cow:
+		# Wolle: etwas breiter als der Leib
+		_box(st, base * Transform3D(Basis(Vector3.UP, 0.3), Vector3(-0.01, leg + body.y * 0.62, 0)), body * Vector3(0.8, 0.85, 1.12), coat.darkened(0.04), 0.05)
+	var head := Vector3(0.15, 0.13, 0.13) * s
+	var grazing := _rng.randf() < 0.5
+	var hy := leg + body.y * (0.35 if grazing else 0.95)
+	_box(st, base * Transform3D(Basis(Vector3.FORWARD, 0.5 if grazing else -0.2), Vector3(body.x * 0.5 + head.x * 0.35, hy, 0)), head, dark if not cow else coat.darkened(0.12), 0.04)
+	if cow:
+		for z: float in [-1.0, 1.0]:
+			_box(st, base * Transform3D(Basis(), Vector3(body.x * 0.5 + 0.02, hy + 0.09, z * 0.07)), Vector3(0.03, 0.06, 0.03), Color("d8cdb4"), 0.02)
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			_box(st, base * Transform3D(Basis(), Vector3(x * body.x * 0.36, leg * 0.5, z * body.z * 0.3)), Vector3(0.05 * s + 0.01, leg, 0.05 * s + 0.01), dark if not cow else coat.darkened(0.25), 0.03)
+	_commit(st, "Animal")
+	_block(p, 0.16)
+
+
+func _herd(c: Vector2, size: Vector2, rot: float, kinds: Array) -> void:
+	var ax := Vector2(cos(rot), sin(rot))
+	var ay := Vector2(-sin(rot), cos(rot))
+	var placed: Array[Vector2] = []
+	for kind: String in kinds:
+		for attempt in 12:
+			var p := c + ax * _rng.randf_range(-0.34, 0.34) * size.x + ay * _rng.randf_range(-0.3, 0.3) * size.y
+			var ok := true
+			for q in placed:
+				if q.distance_to(p) < 0.55:
+					ok = false
+			if ok:
+				placed.append(p)
+				_animal(kind, p, _rng.randf() * TAU)
+				break
+
+
+func _build_pastures() -> void:
+	_paddock(Vector2(-10.6, 1.5), Vector2(3.3, 2.3), 0.12, 1)
+	_herd(Vector2(-10.6, 1.5), Vector2(3.3, 2.3), 0.12, ["sheep", "sheep", "sheep", "cow", "sheep"])
+	_herd(Vector2(3.6, 9.7), Vector2(3.0, 1.8), -0.2, ["cow", "cow", "sheep", "sheep", "cow"])
+	# Weide auf der Landzunge über dem Hafen
+	_paddock(Vector2(0.4, -11.9), Vector2(4.2, 1.5), 0.05, 2)
+	_herd(Vector2(0.4, -11.9), Vector2(4.2, 1.5), 0.05, ["cow", "sheep", "sheep", "cow", "sheep", "sheep"])
+	_pack("logs_b", Vector2(-9.9, 1.2), 0.4, 1.0, 0.25)
+	_pack("barrow", Vector2(-8.6, 2.6), 1.2, 1.0, 0.25)
+	_paddock(Vector2(3.6, 9.7), Vector2(3.0, 1.8), -0.2, 0)
+	_pack("cart", Vector2(8.3, 5.9), 2.2, 1.0, 0.3)
+	_pack("grave", Vector2(6.3, 2.2), 0.3, 1.0, 0.12)
+	_pack("grave", Vector2(6.8, 2.5), -0.2, 0.9, 0.12)
+	_pack("sign_c", Vector2(3.6, 7.2), 1.9, 1.0, 0.1)
+
+
+func _build_arena() -> void:
+	## Das Schlachtfeld: Palisade zum Fluss hin, Banner, Felsen am Rand, Trümmer vergangener Kämpfe
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Palisadenbogen im Osten und Nordosten; die Lücke im Südosten führt zur Brücke
+	var n := 46
+	for i in n:
+		var ang := lerpf(-1.25, 0.5, float(i) / (n - 1)) + _rng.randf_range(-0.01, 0.01)
+		var p := arena + Vector2(cos(ang), sin(ang)) * (arena_r + _rng.randf_range(-0.04, 0.04))
+		if _path_query(p).x < 0.8:
+			continue
+		var g := terrain_height(p.x, p.y)
+		var h := _rng.randf_range(0.95, 1.3)
+		var tilt := Basis(Vector3(cos(ang), 0, sin(ang)), _rng.randf_range(-0.08, 0.05))
+		var xf := Transform3D(tilt * Basis(Vector3.UP, _rng.randf() * TAU), Vector3(p.x, g - 0.15, p.y))
+		var tone := C_WOOD.lerp(C_WOOD_LIGHT, _rng.randf() * 0.7).darkened(_rng.randf() * 0.2)
+		_prism(st, xf, _rng.randf_range(0.095, 0.115), h, 6, 0.24, tone, tone.lightened(0.12))
+		_block(p, 0.22)
+		_add_cyl_body(Vector3(p.x, g + 0.5, p.y), 0.14, 1.1)
+	_commit(st, "ArenaPalisade")
+	# Banner am Nordrand
+	for ang: float in [-2.75, -1.75, -1.45]:
+		var p := arena + Vector2(cos(ang), sin(ang)) * (arena_r + 0.15)
+		if _path_query(p).x < 1.0:
+			continue
+		var g := terrain_height(p.x, p.y)
+		var pole := SurfaceTool.new()
+		pole.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_box(pole, Transform3D(Basis(), Vector3(p.x, g + 0.7, p.y)), Vector3(0.06, 1.5, 0.06), C_WOOD_DARK)
+		_commit(pole, "BannerPole")
+		_flag(Vector3(p.x, g + 1.25, p.y))
+		_block(p, 0.15)
+	# Felsen am West- und Südrand
+	var rocks := ["rocks_a", "rocks_b", "rocks_c", "cairn"]
+	var k := 0
+	for ang: float in [2.2, 2.55, 2.95, 3.4, 3.8, 1.75]:
+		var p := arena + Vector2(cos(ang), sin(ang)) * (arena_r + _rng.randf_range(0.1, 0.5))
+		if _path_query(p).x < 1.0:
+			continue
+		_pack(rocks[k % rocks.size()], p, _rng.randf() * TAU, _rng.randf_range(1.5, 2.3), 0.45, 0.08)
+		k += 1
+	# Trümmer: wo schon früher gekämpft wurde
+	_pack("logs_c", arena + Vector2(-2.1, 1.6), 0.7, 1.0, 0.25)
+	_pack("fence_broken", arena + Vector2(1.9, -1.6), 0.9, 1.0, 0.25)
+	_pack("rack_b", arena + Vector2(-1.7, -2.2), -0.4, 1.0, 0.25)
+	_pack("palisade_stakes", arena + Vector2(2.3, 0.9), 0.3, 1.0, 0.3)
+	_pack("barrow", arena + Vector2(0.9, 2.5), 2.4, 1.0, 0.25)
+	# Holzstufen am Abstieg vom Dorf
+	var steps := SurfaceTool.new()
+	steps.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var acc := 0.0
+	for i in range(1, path.size() - 1):
+		var a := path[i - 1]
+		var b := path[i + 1]
+		var run := Vector2(b.x - a.x, b.z - a.z).length()
+		acc += path[i].distance_to(path[i - 1])
+		if run < 0.01 or absf(b.y - a.y) / run < 0.22 or acc < 0.27 or on_bridge(path[i].x, path[i].z):
+			continue
+		acc = 0.0
+		var dirv := Vector2(b.x - a.x, b.z - a.z).normalized()
+		var xf := Transform3D(Basis(Vector3.UP, -dirv.angle() + PI * 0.5), Vector3(path[i].x, path[i].y + 0.03, path[i].z))
+		_box(steps, xf, Vector3(1.25 + _rng.randf_range(-0.1, 0.1), 0.07, 0.2), C_WOOD.lerp(C_WOOD_LIGHT, _rng.randf() * 0.6))
+	_commit(steps, "Steps")
+	# Brunnen: einer am Rand des Schlachtfelds, einer jenseits des Flusses
+	for wp: Vector2 in [arena + Vector2(-2.7, -0.9), Vector2(5.1, 3.5)]:
+		var wn := _pack("well_roof", wp, _rng.randf_range(-0.5, 0.5), 1.5, 0.45)
+		_clear.append(Vector3(wn.position.x, wn.position.z, 1.3))
+		well_spots.append(Vector3(wn.position.x, terrain_height(wn.position.x, wn.position.z), wn.position.z))
+
+
+func _build_greens() -> void:
+	## Büsche, Farne und hohes Gras aus dem Fundus, locker über die Wiesen gestreut
+	var kinds := ["bush_a", "bush_b", "bush_c", "fern_a", "fern_b", "grass_tall"]
+	var n := 0
+	var tries := 0
+	while n < 46 and tries < 900:
+		tries += 1
+		var p := Vector2(_rng.randf_range(-13.5, 13.5), _rng.randf_range(-12.0, 11.5))
+		if terrain_height(p.x, p.y) < 0.45 or slope_at(p.x, p.y) > 0.35 or not _is_clear(p, 0.25) or _blocked(p, 0.4) or _in_town(p, 0.3):
+			continue
+		_pack(kinds[_rng.randi() % kinds.size()], p, _rng.randf() * TAU, _rng.randf_range(0.9, 1.5))
+		n += 1
+
+
+# =============================================================================
 # Wald
 # =============================================================================
 
@@ -1588,11 +1814,10 @@ func _forest_density(p: Vector2) -> float:
 	d = maxf(d, smoothstep(-9.5, -11.5, p.x)) # Westrand
 	d = maxf(d, smoothstep(9.5, 11.6, p.x)) # Ostrand
 	d = maxf(d, smoothstep(-9.6, -10.8, p.y)) # Norden
-	d = maxf(d, smoothstep(7.6, 9.2, p.y) * smoothstep(3.0, 6.0, p.x)) # Süden rechts
+	d = maxf(d, smoothstep(8.6, 10.2, p.y) * smoothstep(0.5, 3.0, p.x)) # Süden rechts
 	d = maxf(d, smoothstep(8.0, 9.6, p.y) * smoothstep(-2.0, -4.0, p.x)) # Süden links
 	d = maxf(d, (1.0 - smoothstep(1.0, 2.4, p.distance_to(Vector2(-3.4, 2.4))))) # Hain an der Bucht
 	d = maxf(d, (1.0 - smoothstep(0.8, 2.0, p.distance_to(Vector2(3.9, 2.9)))))
-	d = maxf(d, (1.0 - smoothstep(0.6, 1.4, p.distance_to(Vector2(0.9, 12.9)))))
 	d += _noise.get_noise_2d(p.x * 2.2, p.y * 2.2) * 0.5
 	return d
 
