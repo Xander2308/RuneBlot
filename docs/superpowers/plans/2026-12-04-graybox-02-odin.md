@@ -40,7 +40,7 @@
 ```
 prototypes/launcher/launcher.tscn, launcher.gd   main scene: two buttons „Graybox 1 – Bewegung“, „Graybox 2 – Odin“
 prototypes/graybox_02_odin/
-  battle.tscn, battle.gd        root: arena, spawning, camera, wires everything, R restart, end banner
+  battle.tscn, battle.gd        root: arena, spawning, camera, wires everything, N restart, end banner
   battle_tuning.gd              class_name BattleTuning – every number (HP, dmg, ranges, costs, drain…)
   gunst.gd                      class_name Gunst – pure: value, reserve, drain, deduct, can_enter
   bag_rules.gd                  class_name BagRules – pure: readings → combo dict
