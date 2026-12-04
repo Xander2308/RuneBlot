@@ -7,7 +7,7 @@ Würfel-Roguelike im nordischen Setting: Odin blickt durch den Raben auf die Ins
 ## Aktueller Stand: Graybox 1 – Bewegung
 Ein grauer Testaufbau, der nur eine Frage beantwortet: **Fühlt sich das Steuern der Truppe smooth an – und welche Folge-Logik erzeugt die schönste Gruppendynamik?** Kein Kampf, kein Odin, keine Grafik.
 
-**Steuerung:** WASD bewegen · 1 Feste Formation · 2 Elastisches Netz · 3 Schwarm · F Formationsform (Keil/Linie/Kreis) · Tab Regler · Mausrad Zoom
+**Steuerung:** WASD bewegen · 1 Feste Formation · 2 Elastisches Netz · 3 Schwarm · F Formationsform (Keil/Linie/Kreis) · R Sammeln · Tab Regler · Mausrad Zoom
 
 **Worauf achten:**
 - Fühlt sich der Anführer direkt und smooth an?

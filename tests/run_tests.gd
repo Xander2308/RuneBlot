@@ -2,7 +2,17 @@ extends SceneTree
 ## Headless runner: godot --headless --path . -s tests/run_tests.gd
 ## Optional filter: -- <substring of test file or method>
 
+class ErrorCounter extends Logger:
+	var count := 0
+	var last := ""
+	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor_notify: bool, _error_type: int, _script_backtrace: Array[ScriptBacktrace]) -> void:
+		count += 1
+		last = rationale if rationale != "" else code
+
+var _errors := ErrorCounter.new()
+
 func _initialize() -> void:
+	OS.add_logger(_errors)
 	_run.call_deferred()
 
 func _run() -> void:
@@ -28,7 +38,10 @@ func _run() -> void:
 				continue
 			var inst: TestBase = script.new()
 			inst.tree = self
+			var errs_before := _errors.count
 			await inst.call(name)
+			if _errors.count > errs_before:
+				inst.failures.append("engine/script error during test: " + _errors.last)
 			if inst.failures.is_empty():
 				passed += 1
 				print("PASS ", f, "::", name)

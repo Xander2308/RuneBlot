@@ -29,3 +29,5 @@ func _unhandled_input(event: InputEvent) -> void:
 		troop.mode = Troop.Mode.SWARM
 	elif event.is_action_pressed("cycle_shape"):
 		troop.cycle_shape()
+	elif event.is_action_pressed("regroup"):
+		troop.regroup()

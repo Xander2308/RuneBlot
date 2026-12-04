@@ -152,3 +152,50 @@ func test_bridge_pocket_not_stuck() -> void:
 	assert_true(float(rays) / ticks < 120.0, "line-of-sight rays per tick stay small (avg %.0f)" % (float(rays) / ticks))
 	lvl.queue_free()
 	await tree.physics_frame
+
+func test_idle_no_jitter() -> void:
+	for mode in [Troop.Mode.FORMATION, Troop.Mode.NET, Troop.Mode.SWARM]:
+		var s: Array = await _setup(mode)
+		var lvl: GrayboxLevel = s[0]
+		var troop: Troop = s[1]
+		for tick in 120 * 7:
+			troop.leader.set_script_input(Vector2(1, 0.2) if tick < 120 * 3 else Vector2.ZERO)
+			await tree.physics_frame
+		var p0: Array = troop.members().map(func(m): return _p2(m))
+		var r0: Array = troop.members().map(func(m): return m.rotation.y)
+		var path_len: Array = []
+		path_len.resize(p0.size())
+		path_len.fill(0.0)
+		var last: Array = p0.duplicate()
+		for tick in 120 * 3:
+			await tree.physics_frame
+			var now: Array = troop.members().map(func(m): return _p2(m))
+			for i in now.size():
+				path_len[i] += now[i].distance_to(last[i])
+			last = now
+		for i in p0.size():
+			var m: TroopMember = troop.members()[i]
+			assert_true(path_len[i] < 0.05, "mode %d: %s stands still (moved %.3f m in 3 s)" % [mode, m.role, path_len[i]])
+			assert_true(absf(angle_difference(r0[i], m.rotation.y)) < deg_to_rad(5), "mode %d: %s does not twitch around" % [mode, m.role])
+		lvl.queue_free()
+		await tree.physics_frame
+
+func test_regroup_brings_lost_figure_back() -> void:
+	var lvl := _make_level()
+	var troop := Troop.new()
+	lvl.add_child(troop)
+	troop.spawn(Vector3(18, 0, 0), 1)
+	troop.mode = Troop.Mode.NET
+	await tree.physics_frame
+	# one figure lost on the far side of the river and the rock wall
+	troop.members()[3].global_position = Vector3(-20, 0, 12)
+	await tree.physics_frame
+	troop.regroup()
+	for tick in 120 * 4:
+		troop.leader.set_script_input(Vector2.ZERO)
+		await tree.physics_frame
+	var lp := _p2(troop.leader)
+	for m in troop.members():
+		assert_true(_p2(m).distance_to(lp) <= 6.0, "%s back with the troop (%.1f m)" % [m.role, _p2(m).distance_to(lp)])
+	lvl.queue_free()
+	await tree.physics_frame

@@ -1,29 +1,30 @@
 class_name Tuning
 extends RefCounted
 ## All tuning values of Graybox 1 in one place. Live-editable via the Tab panel.
+## Defaults = Alex' values from the first playtest (04.12.2026).
 
-static var leader_max_speed := 6.0
-static var leader_accel := 30.0
-static var leader_decel := 40.0
-static var member_speed_factor := 1.25
-static var spacing := 1.4
-static var formation_turn_smooth := 6.0
-static var net_stiffness := 8.0
-static var net_neighbors := 3
-static var net_anchor := 2.5
-static var net_damping := 4.0
-static var swarm_cohesion := 1.0
-static var swarm_separation := 2.5
-static var swarm_alignment := 0.8
-static var swarm_seek := 2.0
-static var separation_radius := 0.9
-static var obstacle_feeler := 1.6
-static var obstacle_push := 6.0
+static var leader_max_speed := 7.13
+static var leader_accel := 34.17
+static var leader_decel := 31.14
+static var member_speed_factor := 1.56
+static var spacing := 1.65
+static var formation_turn_smooth := 11.69
+static var net_stiffness := 17.6
+static var net_neighbors := 2
+static var net_anchor := 6.9
+static var net_damping := 3.04
+static var swarm_cohesion := 2.19
+static var swarm_separation := 2.98
+static var swarm_alignment := 0.59
+static var swarm_seek := 4.25
+static var separation_radius := 1.34
+static var obstacle_feeler := 3.11
+static var obstacle_push := 10.03
 static var idle_delay := 0.8
-static var idle_gather := 0.85
+static var idle_gather := 0.87
 static var cam_height := 18.0
 static var cam_pitch_deg := 55.0
-static var cam_follow := 5.0
+static var cam_follow := 12.55
 static var zoom_min := 10.0
 static var zoom_max := 35.0
 

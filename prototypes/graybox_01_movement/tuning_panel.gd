@@ -24,7 +24,7 @@ const LABELS := {
 	"idle_gather": "Stehen: Zusammenrücken",
 	"cam_follow": "Kamera Nachziehen",
 }
-const HELP := "WASD bewegen · 1/2/3 Modus · F Form · Tab Regler · Mausrad Zoom"
+const HELP := "WASD bewegen · 1/2/3 Modus · F Form · R Sammeln · Tab Regler · Mausrad Zoom"
 
 var troop: Troop
 var _hud: Label
@@ -121,4 +121,6 @@ func _process(_delta: float) -> void:
 	var t := "Modus: %s" % Troop.MODE_NAMES[troop.mode]
 	if troop.mode == Troop.Mode.FORMATION:
 		t += "  (Form: %s)" % FollowModes.SHAPE_NAMES[troop.shape]
+	if troop.is_regrouping():
+		t += "  · Sammeln!"
 	_hud.text = t + "\n" + HELP
