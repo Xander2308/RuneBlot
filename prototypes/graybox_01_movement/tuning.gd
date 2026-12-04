@@ -1,12 +1,12 @@
 class_name Tuning
 extends RefCounted
 ## All tuning values of Graybox 1 in one place. Live-editable via the Tab panel.
-## Defaults = Alex' values from the first playtest (04.12.2026).
+## Defaults = Alex' values from playtest 2 (04.12.2026).
 
 static var leader_max_speed := 7.13
 static var leader_accel := 34.17
 static var leader_decel := 31.14
-static var member_speed_factor := 1.56
+static var member_speed_factor := 1.32
 static var spacing := 1.65
 static var formation_turn_smooth := 11.69
 static var net_stiffness := 17.6
@@ -16,12 +16,12 @@ static var net_damping := 3.04
 static var swarm_cohesion := 2.19
 static var swarm_separation := 2.98
 static var swarm_alignment := 0.59
-static var swarm_seek := 4.25
+static var swarm_seek := 2.98
 static var separation_radius := 1.34
 static var obstacle_feeler := 3.11
 static var obstacle_push := 10.03
 static var idle_delay := 0.8
-static var idle_gather := 0.87
+static var idle_gather := 0.59
 static var cam_height := 18.0
 static var cam_pitch_deg := 55.0
 static var cam_follow := 12.55

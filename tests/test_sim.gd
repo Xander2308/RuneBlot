@@ -67,6 +67,9 @@ func test_path_all_modes() -> void:
 								assert_true(false, "mode %d: follower %d stuck near %s at t=%.1f" % [mode, i, b[1][i], t])
 								stuck_reported = true
 		assert_true(wp >= PATH.size(), "mode %d: leader reached the curve (wp %d, t %.1f)" % [mode, wp, t])
+		for k in 240:  # the leader waits 2 s: a queue through the bridge may still be closing up
+			troop.leader.set_script_input(Vector2.ZERO)
+			await tree.physics_frame
 		var lp := _p2(troop.leader)
 		for m in troop.members():
 			var mp := _p2(m)
@@ -226,3 +229,32 @@ func test_regroup_runs_back_without_jumping() -> void:
 			assert_true(pts[i].distance_to(pts[j]) > 0.5, "figures %d and %d not stacked (%.2f m: %s %s)" % [i, j, pts[i].distance_to(pts[j]), pts[i], pts[j]])
 	lvl.queue_free()
 	await tree.physics_frame
+
+func _min_pair(troop: Troop) -> float:
+	var ms := troop.members()
+	var best := INF
+	for i in ms.size():
+		for j in range(i + 1, ms.size()):
+			best = minf(best, _p2(ms[i]).distance_to(_p2(ms[j])))
+	return best
+
+func test_figures_never_overlap() -> void:
+	for mode in [Troop.Mode.FORMATION, Troop.Mode.NET, Troop.Mode.SWARM]:
+		var s: Array = await _setup(mode)
+		var lvl: GrayboxLevel = s[0]
+		var troop: Troop = s[1]
+		var wp := 0
+		var worst := INF
+		for tick in 120 * 40:
+			var lp := _p2(troop.leader)
+			if wp < PATH.size() and lp.distance_to(PATH[wp]) < 1.5:
+				wp += 1
+			var dir: Vector2 = (PATH[wp] - lp).normalized() if wp < PATH.size() else Vector2.ZERO
+			if tick % 600 > 480:
+				dir = -dir  # sudden turnarounds
+			troop.leader.set_script_input(dir)
+			await tree.physics_frame
+			worst = minf(worst, _min_pair(troop))
+		assert_true(worst >= 0.6, "mode %d: figures never run into each other (closest %.2f m)" % [mode, worst])
+		lvl.queue_free()
+		await tree.physics_frame

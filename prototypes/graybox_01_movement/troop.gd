@@ -29,6 +29,7 @@ var _regroup_idx: Array[int] = []
 var _parked: Array[bool] = []
 var _idle_target: Array[Vector2] = []
 var _needs_target: Array[bool] = []
+var _walk_time: Array[float] = []
 var _park_face: Array[Vector2] = []
 var _cache_target: Array[Vector2] = []
 var _cache_age: Array[int] = []
@@ -71,11 +72,15 @@ func spawn(at: Vector3, seed: int) -> void:
 		_parked.append(false)
 		_idle_target.append(Vector2.ZERO)
 		_needs_target.append(false)
+		_walk_time.append(0.0)
 		_park_face.append(Vector2.ZERO)
 		_cache_target.append(Vector2.ZERO)
 		_cache_age.append(TRAIL_RESCAN_TICKS)
 
 const TRAIL_MAX := 80
+const IDLE_WALK_GIVEUP := 2.5  ## s; a figure that can't reach its idle spot stays where it is
+const BODY_GAP := 0.75  ## m; two capsules (r 0.35) plus a little air
+const OVERLAP_ITERATIONS := 3
 const IDLE_LOOK_ANGLE := 0.7  ## rad, how far an idle figure looks left/right
 const IDLE_LOOK_SPEED := 0.6  ## rad/s base rhythm of the look-around
 const REGROUP_TIMEOUT := 20.0  ## s; safety stop for a regroup run
@@ -194,6 +199,7 @@ func _plan_idle_targets(pos: Array[Vector2], offs: Array[Vector2], lp: Vector2) 
 			if _visible_wide(pos[i], slot):
 				t = slot
 		_idle_target[i] = t
+		_walk_time[i] = 0.0
 		_parked[i] = false
 		_needs_target[i] = false
 	for _it in 30:
@@ -236,6 +242,35 @@ func _relaxed_spot(i: int, p: Vector2, lp: Vector2) -> Vector2:
 		if free and _visible_wide(p, c):
 			return c
 	return p
+
+## Soft body contact between followers: pairs closer than BODY_GAP are nudged apart
+## (move_and_collide, so nobody is pushed into a wall). Figures never pass through each other.
+func _resolve_overlaps() -> void:
+	for _it in OVERLAP_ITERATIONS:
+		var any := false
+		for i in _members.size():
+			for j in range(i + 1, _members.size()):
+				var a := _members[i]
+				var b := _members[j]
+				var d := a.pos2() - b.pos2()
+				var dist := d.length()
+				if dist >= BODY_GAP:
+					continue
+				any = true
+				var dir := d / dist if dist > 1e-4 else Vector2.RIGHT.rotated(2.39996 * i)
+				# a parked figure holds its ground; the moving one steps aside
+				var wa := 0.0 if _parked[i] else (1.0 if _parked[j] else 0.5)
+				var wb := 0.0 if _parked[j] else (1.0 if _parked[i] else 0.5)
+				if wa == 0.0 and wb == 0.0:
+					wa = 0.5
+					wb = 0.5
+				var corr := dir * (BODY_GAP - dist)
+				a.move_and_collide(Vector3(corr.x, 0, corr.y) * wa)
+				b.move_and_collide(Vector3(-corr.x, 0, -corr.y) * wb)
+				a.global_position.y = 0.0
+				b.global_position.y = 0.0
+		if not any:
+			return
 
 func is_regrouping() -> bool:
 	if _regroup_time <= 0.0:
@@ -349,9 +384,13 @@ func _physics_process(delta: float) -> void:
 		# standing troop: walk calmly to a fixed spot (planned once, overlap-free), then park
 		if _needs_target[i]:
 			_needs_target[i] = false
+			_walk_time[i] = 0.0
 			_idle_target[i] = _relaxed_spot(i, pos[i], lp)
 			_parked[i] = false
 		if not _parked[i]:
+			_walk_time[i] += delta
+			if _walk_time[i] > IDLE_WALK_GIVEUP:
+				_idle_target[i] = pos[i]  # blocked on the way: this is my spot now
 			if pos[i].distance_to(_idle_target[i]) < PARK_ARRIVE:
 				_parked[i] = true
 				_park_face[i] = pos[i] - centroid
@@ -364,4 +403,5 @@ func _physics_process(delta: float) -> void:
 		var w := IDLE_LOOK_SPEED * (0.7 + 0.15 * (i % 4))
 		m.face_dir = _park_face[i].rotated(sin(_clock * w + i * 1.7) * IDLE_LOOK_ANGLE)
 		m.steer(Vector2.ZERO, cap, delta, false)
+	_resolve_overlaps()
 	_prev_pos = pos

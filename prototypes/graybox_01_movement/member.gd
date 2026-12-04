@@ -26,9 +26,9 @@ var face_dir := Vector2.ZERO  ## if set (idle), figure turns to this direction
 func setup(r: Role, rng: RandomNumberGenerator) -> void:
 	role = r
 	speed_mul = ROLE_SPEED[r] * rng.randf_range(0.95, 1.05)
-	# followers: layer 2, collide with obstacles (1) and the leader (4); leader: layer 4, obstacles only
+	# followers: layer 2, collide with obstacles (1), each other (2) and the leader (4); leader: layer 4, obstacles only
 	collision_layer = 4 if r == Role.LEADER else 2
-	collision_mask = 1 if r == Role.LEADER else 1 | 4
+	collision_mask = 1 if r == Role.LEADER else 1 | 2 | 4  # followers also bump into each other
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	var h := 1.7 if r == Role.LEADER else 1.4
 	var cs := CollisionShape3D.new()

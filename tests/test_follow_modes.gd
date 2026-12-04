@@ -87,11 +87,11 @@ func test_ranges_cover_tuning() -> void:
 func test_alex_values_pinned() -> void:
 	var pinned := {
 		"leader_max_speed": 7.13, "leader_accel": 34.17, "leader_decel": 31.14,
-		"member_speed_factor": 1.56, "spacing": 1.65, "formation_turn_smooth": 11.69,
+		"member_speed_factor": 1.32, "spacing": 1.65, "formation_turn_smooth": 11.69,
 		"net_stiffness": 17.6, "net_neighbors": 2, "net_anchor": 6.9, "net_damping": 3.04,
-		"swarm_cohesion": 2.19, "swarm_separation": 2.98, "swarm_alignment": 0.59, "swarm_seek": 4.25,
+		"swarm_cohesion": 2.19, "swarm_separation": 2.98, "swarm_alignment": 0.59, "swarm_seek": 2.98,
 		"separation_radius": 1.34, "obstacle_feeler": 3.11, "obstacle_push": 10.03,
-		"idle_gather": 0.87, "cam_follow": 12.55,
+		"idle_gather": 0.59, "cam_follow": 12.55,
 	}
 	for k in pinned:
 		assert_near(Tuning.get_value(k), pinned[k], 0.001, "%s pinned" % k)
