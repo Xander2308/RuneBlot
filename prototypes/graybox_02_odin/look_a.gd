@@ -37,6 +37,8 @@ static func make_environment(web: bool) -> Environment:
 		e.fog_height_density = 0.25
 	else:
 		e.ssao_enabled = true
+		e.ssr_enabled = true  # puddles mirror figures, trees and fire
+		e.ssr_max_steps = 48
 		e.ssao_intensity = 1.6
 		e.volumetric_fog_enabled = true
 		e.volumetric_fog_density = 0.022
@@ -115,7 +117,7 @@ uniform vec3 mud_b : source_color = vec3(0.36, 0.32, 0.22);
 uniform vec3 grass_a : source_color = vec3(0.22, 0.26, 0.12);
 uniform vec3 grass_b : source_color = vec3(0.36, 0.38, 0.17);
 uniform vec3 gravel : source_color = vec3(0.42, 0.4, 0.36);
-uniform vec3 wet : source_color = vec3(0.13, 0.13, 0.12);
+uniform vec3 wet : source_color = vec3(0.09, 0.09, 0.085);
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
@@ -126,9 +128,9 @@ void fragment() {
 	vec3 col = mix(mud_a, mud_b, d);
 	col = mix(col, mix(grass_a, grass_b, d2), smoothstep(0.45, 0.7, m.r));
 	col = mix(col, gravel * (0.8 + d2 * 0.4), smoothstep(0.62, 0.8, m.b) * 0.8);
-	float puddle = smoothstep(0.76, 0.8, m.g);
-	float rim = smoothstep(0.71, 0.77, m.g) - puddle;   // darker wet rim around puddles
-	col *= 1.0 - rim * 0.25;
+	float puddle = smoothstep(0.69, 0.73, m.g);
+	float rim = smoothstep(0.62, 0.7, m.g) - puddle;   // darker wet rim around puddles
+	col *= 1.0 - rim * 0.4;  // dark wet mud around the water
 	col = mix(col, wet, puddle);
 	ALBEDO = col;
 	ROUGHNESS = mix(mix(0.95, 0.85, m.r), 0.04, puddle);
@@ -198,7 +200,7 @@ static func _grass(mask: Image, size: Vector2) -> MultiMeshInstance3D:
 		tries += 1
 		var w := Vector2(rng.randf_range(-size.x / 2, size.x / 2), rng.randf_range(-size.y / 2, size.y / 2))
 		var px := mask.get_pixel(clampi(int((w.x / size.x + 0.5) * 255), 0, 255), clampi(int((w.y / size.y + 0.5) * 255), 0, 255))
-		if px.g > 0.72 or rng.randf() > smoothstep(0.42, 0.75, px.r):
+		if px.g > 0.64 or rng.randf() > smoothstep(0.42, 0.75, px.r):
 			continue
 		var sc := rng.randf_range(0.8, 1.6) * (0.7 + px.r * 0.7)
 		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.8, 1.5), sc))
@@ -254,8 +256,8 @@ static func _debris(root: Node3D, arena: Vector2) -> void:
 		if a:
 			a.rotation.x = deg_to_rad(rng.randf_range(115, 155))
 			a.position.y = 0.25
-	var lying := [["res://assets/weapons/round_shield_blue_white.glb", 1.4], ["res://assets/weapons/spear.glb", 1.4], ["res://assets/weapons/short_sword.glb", 1.4], [PACK + "logs_a.glb", 1.2], [PACK + "logs_b.glb", 1.2], [PACK + "fence_broken.glb", 1.3], [PACK + "pot.glb", 1.2], [PACK + "jug.glb", 1.2], [PACK + "rocks_a.glb", 1.0], [PACK + "rocks_c.glb", 0.8], [PACK + "sign_c.glb", 1.2]]
-	for i in 26:
+	var lying := [["res://assets/weapons/round_shield_blue_white.glb", 1.4], ["res://assets/weapons/round_shield_blue_white.glb", 1.4], ["res://assets/weapons/spear.glb", 1.4], ["res://assets/weapons/short_sword.glb", 1.4], ["res://assets/weapons/great_axe.glb", 1.3], [PACK + "pot.glb", 1.2], [PACK + "jug.glb", 1.2], [PACK + "rocks_a.glb", 1.0], [PACK + "rocks_c.glb", 0.8]]
+	for i in 30:
 		var it: Array = lying[rng.randi() % lying.size()]
 		var n := _place(root, it[0], Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, it[1])
 		if n and String(it[0]).contains("weapons"):
