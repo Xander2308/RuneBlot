@@ -1,0 +1,24 @@
+extends TestBase
+
+func test_web_environment_has_no_volumetric_fog() -> void:
+	var e := LookA.make_environment(true)
+	assert_true(not e.volumetric_fog_enabled and e.fog_enabled, "web: depth fog only")
+	var d := LookA.make_environment(false)
+	assert_true(d.volumetric_fog_enabled, "desktop: volumetric fog")
+
+func test_scene_units_use_rigged_models() -> void:
+	var scene: Battle = load("res://prototypes/graybox_02_odin/battle.tscn").instantiate()
+	scene.start_delay = 0.0
+	tree.root.add_child(scene)
+	await tree.process_frame
+	for u in scene.all_units():
+		assert_true(u.model != null and u.anim != null, "%s has a model + animations" % u.kind)
+	scene.world_speed = 0.02
+	await tree.physics_frame
+	await tree.physics_frame
+	assert_near(scene.all_units()[0].anim.speed_scale, 0.02, 0.0001, "animations slow down with Odin's time")
+	var u: CombatUnit = scene.living(CombatUnit.Team.TROOP)[2]
+	u.take_damage(99999.0, null)
+	assert_true(scene.find_children("*", "Decal", true, false).size() >= 1, "blood stays on the ground")
+	scene.queue_free()
+	await tree.process_frame

@@ -3,9 +3,9 @@ extends Node3D
 ## Fixed overview camera that dives toward the action for Odin's moment and drifts back out.
 ## Runs on real time (tweens), independent of the battle's slow motion.
 
-const HOME_POS := Vector3(0, 19, 15)
+const HOME_POS := Vector3(0, 15.5, 12.5)
 const HOME_LOOK := Vector3(0, 0, 0.5)
-const CLOSE_OFFSET := Vector3(0, 11.0, 9.0)
+const CLOSE_OFFSET := Vector3(0, 9.5, 7.5)
 const IN_TIME := 0.6
 const HOLD_AFTER := 0.8
 const OUT_TIME := 1.8

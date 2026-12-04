@@ -211,6 +211,11 @@ func show_shot(from: CombatUnit, to: CombatUnit) -> void:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(1, 0.95, 0.7) if from.team == CombatUnit.Team.TROOP else Color(1, 0.5, 0.4)
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if from.kind == "mage":
+		m.albedo_color = Color(0.5, 0.85, 1.0)
+		m.emission_enabled = true
+		m.emission = Color(0.4, 0.8, 1.0)
+		m.emission_energy_multiplier = 3.0
 	bm.material = m
 	mi.mesh = bm
 	add_child(mi)
@@ -220,19 +225,23 @@ func show_shot(from: CombatUnit, to: CombatUnit) -> void:
 	get_tree().create_timer(0.12).timeout.connect(mi.queue_free)
 
 func _build_arena() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -30, 0)
-	sun.shadow_enabled = true
-	add_child(sun)
-	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0.81, 0.85, 0.84)
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.7, 0.72, 0.75)
-	env.environment.ambient_light_energy = 0.6
-	add_child(env)
-	_box(Vector3(0, -0.5, 0), Vector3(ARENA.x, 1, ARENA.y), Color(0.62, 0.64, 0.61), true)
+	if with_ui:
+		LookA.dress(self, ARENA)
+		_box(Vector3(0, -0.5, 0), Vector3(ARENA.x, 1, ARENA.y), Color.BLACK, false)
+	else:
+		var sun := DirectionalLight3D.new()
+		sun.rotation_degrees = Vector3(-55, -30, 0)
+		sun.shadow_enabled = true
+		add_child(sun)
+		var env := WorldEnvironment.new()
+		env.environment = Environment.new()
+		env.environment.background_mode = Environment.BG_COLOR
+		env.environment.background_color = Color(0.81, 0.85, 0.84)
+		env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.environment.ambient_light_color = Color(0.7, 0.72, 0.75)
+		env.environment.ambient_light_energy = 0.6
+		add_child(env)
+		_box(Vector3(0, -0.5, 0), Vector3(ARENA.x, 1, ARENA.y), Color(0.62, 0.64, 0.61), true)
 	var hx := ARENA.x / 2.0
 	var hz := ARENA.y / 2.0
 	for w in [[Vector3(-hx - 0.5, 1, 0), Vector3(1, 2, ARENA.y)], [Vector3(hx + 0.5, 1, 0), Vector3(1, 2, ARENA.y)], [Vector3(0, 1, -hz - 0.5), Vector3(ARENA.x, 2, 1)], [Vector3(0, 1, hz + 0.5), Vector3(ARENA.x, 2, 1)]]:

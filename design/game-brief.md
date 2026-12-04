@@ -32,6 +32,13 @@
 - Ansicht: 3D · Kamera schräg von oben, folgt dem Anführer.
 - **In den Grayboxes: keine Grafik** – Kapseln und Blöcke, Klassen nur über Farbe/Form.
 
+## Look A – „Dunkle Miniatur“ (gewählt 04.12.2026)
+- Diorama-Formen bleiben (lesbare Figuren, Meshy-Modelle), dazu Licht und Stimmung à la Diablo 4: **dreckig, Nebel, Lichtstrahlen, Partikel**.
+- Matschiger Boden mit Pfützen, tiefe Sonne durch Kiefern (Lichtschneisen im Nebel), Bodennebel, Feuerbecken mit Funken, Staub/Glut in der Luft.
+- Palette entsättigt und erdig; Farbe nur in Feuer, Blut und Odins Magie. Blut spritzt, Blutlachen bleiben liegen.
+- Lesbarkeit: Leuchtringe am Boden (eigene Truppe goldgelb, Gegner blutrot), Gegner dunkler getönt.
+- Volumennebel/Lichtstrahlen nur in der Desktop-Version (Windows); Browser mit vereinfachtem Nebel.
+
 ## Kern-Loop
 - **Sekunden:** Truppe steuern → Begegnung → Truppe kämpft selbst → im richtigen Moment Odin-Modus: Kraft wählen, Beutel werfen → Entladung.
 - **Map:** von der eigenen Stadt zur gegnerischen, mehrere Begegnungen, Funde unterwegs.

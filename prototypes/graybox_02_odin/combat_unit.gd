@@ -10,6 +10,11 @@ enum Team { TROOP, ENEMY }
 const C_ENEMY := Color(0.55, 0.56, 0.58)
 const C_ENEMY_RING := Color(0.8, 0.15, 0.12)
 const TARGET_RETHINK := 0.5
+## Look A: which rigged model each unit kind uses, and its scale (models are ~1 m tall)
+const MODEL_FOR := {"leader": "warrior", "shield": "spearman", "warrior": "warrior", "archer": "archer", "mage": "mage", "grunt": "saxon", "enemy_archer": "archer", "berserker": "brute"}
+const MODEL_SCALE := {"leader": 1.65, "berserker": 2.0}
+const RING_TROOP := Color(1.0, 0.78, 0.35)
+const RING_ENEMY := Color(0.9, 0.08, 0.05)
 
 var team: Team = Team.TROOP
 var kind := "warrior"  ## key into BattleTuning.stats
@@ -39,6 +44,12 @@ var _hp_root: Node3D
 var _status: Label3D
 var _shape: CollisionShape3D
 var _ring: MeshInstance3D
+var model: Node3D
+var anim: AnimationPlayer
+var _clip := ""
+var _hit_at := -1.0
+var _hit_target: CombatUnit
+var _punch := 0.0
 
 func setup(t: Team, k: String, r: TroopMember.Role, b: Battle) -> void:
 	team = t
@@ -70,25 +81,34 @@ func _build_visuals() -> void:
 	add_child(_shape)
 	_mat = StandardMaterial3D.new()
 	_mat.albedo_color = _base_color()
-	_body_mesh = MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = radius
-	cm.height = height
-	cm.material = _mat
-	_body_mesh.mesh = cm
-	_body_mesh.position.y = height / 2.0
-	add_child(_body_mesh)
-	if team == Team.ENEMY:
+	if battle and battle.with_ui:
+		_build_model()
+	else:
+		_body_mesh = MeshInstance3D.new()
+		var cm := CapsuleMesh.new()
+		cm.radius = radius
+		cm.height = height
+		cm.material = _mat
+		_body_mesh.mesh = cm
+		_body_mesh.position.y = height / 2.0
+		add_child(_body_mesh)
+	if team == Team.ENEMY or model != null:
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
 		tm.inner_radius = radius + 0.12
-		tm.outer_radius = radius + 0.24
+		tm.outer_radius = radius + 0.22
 		var rm := StandardMaterial3D.new()
-		rm.albedo_color = C_ENEMY_RING
+		var rc := RING_TROOP if team == Team.TROOP else RING_ENEMY
+		rm.albedo_color = rc if model != null else C_ENEMY_RING
 		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		if model != null:
+			rm.emission_enabled = true
+			rm.emission = rc
+			rm.emission_energy_multiplier = 1.6 if role == TroopMember.Role.LEADER else 0.9
 		tm.material = rm
 		ring.mesh = tm
-		ring.scale = Vector3(1, 0.12, 1)
+		ring.scale = Vector3(1, 0.1, 1)
+		ring.position.y = 0.02
 		add_child(ring)
 		_ring = ring
 	# hp bar (billboard quads)
@@ -110,6 +130,44 @@ func _build_visuals() -> void:
 	_status.modulate = Color(1, 0.9, 0.6)
 	_status.no_depth_test = true
 	add_child(_status)
+
+## Rigged model + animations (CharFactory), team-tinted. Enemies darker and reddish, leader a touch brighter.
+func _build_model() -> void:
+	var mk: String = MODEL_FOR.get(kind, "warrior")
+	model = CharFactory.make(mk)
+	var sc: float = MODEL_SCALE.get(kind, 1.45)
+	model.scale = Vector3.ONE * sc
+	add_child(model)
+	anim = model.get_node("Anim")
+	var tint := Color(1, 1, 1)
+	if team == Team.ENEMY:
+		tint = Color(0.62, 0.5, 0.48)
+	elif role == TroopMember.Role.LEADER:
+		tint = Color(1.15, 1.08, 0.95)
+	var m := CharFactory.facet_material().duplicate() as StandardMaterial3D
+	m.albedo_color = tint
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		for si in (mi as MeshInstance3D).mesh.get_surface_count():
+			(mi as MeshInstance3D).set_surface_override_material(si, m)
+	height = 1.0 * sc
+	_play("idle")
+
+func _play(clip: String, restart := false) -> void:
+	if anim == null:
+		return
+	if clip == _clip and not restart:
+		return
+	_clip = clip
+	anim.play(clip)
+	if restart:
+		anim.seek(0.0, true)
+
+func _attack_clip() -> String:
+	if kind == "mage":
+		return "cast"
+	if attack_range > 3.0:
+		return "shoot"
+	return "attack"
 
 func _quad(size: Vector2, c: Color) -> QuadMesh:
 	var q := QuadMesh.new()
@@ -150,6 +208,8 @@ func take_damage(amount: float, from: CombatUnit) -> void:
 		amount -= absorbed
 	hp -= amount
 	_flash()
+	if model != null and amount > 0.0:
+		LookA.blood_burst(global_position + Vector3(0, height * 0.6, 0), battle)
 	if from:
 		battle.on_hit(from, self)
 	if hp <= 0.0:
@@ -164,7 +224,11 @@ func revive() -> void:
 		return
 	alive = true
 	hp = max_hp
-	rotation = Vector3.ZERO
+	if model == null:
+		rotation.x = 0.0
+		rotation.z = 0.0
+	position.y = 0.0
+	_play("idle", true)
 	_shape.disabled = false
 	_hp_root.visible = true
 	_mat.albedo_color = _base_color()
@@ -173,8 +237,13 @@ func _die(from: CombatUnit) -> void:
 	alive = false
 	hp = 0.0
 	_shape.disabled = true
-	rotation.z = PI / 2  # falls over and stays there
-	position.y = radius
+	_hit_at = -1.0
+	if model != null:
+		_play("death", true)
+		LookA.blood_decal(global_position, battle, 1.4 if kind != "berserker" else 2.4)
+	else:
+		rotation.z = PI / 2  # falls over and stays there
+		position.y = radius
 	_hp_root.visible = false
 	_status.text = ""
 	if _ring:
@@ -184,6 +253,9 @@ func _die(from: CombatUnit) -> void:
 	died.emit(self)
 
 func _flash() -> void:
+	if model != null:
+		_punch = 1.0
+		return
 	_mat.albedo_color = Color.WHITE
 	var tw := create_tween()
 	tw.tween_property(_mat, "albedo_color", _base_color() if alive else _base_color().darkened(0.45), 0.15)
@@ -194,11 +266,16 @@ func _physics_process(delta: float) -> void:
 	_hp_front.scale.x = clampf(hp / max_hp, 0.0, 1.0)
 	_hp_front.position.x = -0.45 * (1.0 - _hp_front.scale.x)
 	_update_status()
+	_animate_tick(delta)
+	if _hit_at >= 0.0 and battle.clock >= _hit_at:
+		_land_hit()
 	if not battle.started or battle.is_over:
 		velocity = Vector3.ZERO
 		return
 	if is_stunned():
 		velocity = Vector3.ZERO
+		_hit_at = -1.0
+		_play("idle")
 		return
 	_think()
 	_act(delta * battle.world_speed)
@@ -234,6 +311,8 @@ func _act(dt: float) -> void:
 	if is_rooted():
 		move = Vector2.ZERO
 	if move != Vector2.ZERO and dt > 0.0:
+		if _hit_at < 0.0:
+			_play("run")
 		velocity = Vector3(move.x, 0, move.y) * speed * battle.world_speed
 		move_and_slide()
 		global_position.y = 0.0 if alive else radius
@@ -242,11 +321,37 @@ func _act(dt: float) -> void:
 		velocity = Vector3.ZERO
 		if dist > 0.01:
 			rotation.y = atan2(-to.x, -to.y)
-	if dist <= attack_range + radius and battle.clock >= _next_attack:
+		if _hit_at < 0.0:
+			_play("idle")
+	if dist <= attack_range + radius and battle.clock >= _next_attack and _hit_at < 0.0:
 		_next_attack = battle.clock + cooldown
 		_attack(target)
 
+## Start the attack animation; the hit lands when the weapon connects (CharFactory hit time).
 func _attack(t: CombatUnit) -> void:
+	var clip := _attack_clip()
+	_play(clip, true)
+	_hit_target = t
+	_hit_at = battle.clock + maxf(CharFactory.hit_time(MODEL_FOR.get(kind, "warrior"), clip), 0.0) * (1.0 if model != null else 0.0)
+	if model == null:
+		_land_hit()
+
+func _land_hit() -> void:
+	_hit_at = -1.0
+	var t := _hit_target
+	if t == null or not t.alive or not alive:
+		return
+	if t.pos2().distance_to(pos2()) > attack_range + radius + 1.0:
+		return  # it got away
 	t.take_damage(damage, self)
 	if attack_range > 3.0:
 		battle.show_shot(self, t)
+
+func _animate_tick(delta: float) -> void:
+	if anim == null:
+		return
+	anim.speed_scale = battle.world_speed
+	if _punch > 0.0:
+		_punch = maxf(0.0, _punch - delta * 6.0)
+		var sc: float = MODEL_SCALE.get(kind, 1.45)
+		model.scale = Vector3(1.0 + _punch * 0.12, 1.0 - _punch * 0.1, 1.0 + _punch * 0.12) * sc

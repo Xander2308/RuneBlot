@@ -35,12 +35,15 @@ func _base_color() -> Color:
 func start_windup() -> void:
 	windup_left = BattleTuning.berserker_windup
 	_disc.visible = true
+	_hit_at = -1.0
+	_play("attack_heavy", true)
 
 func interrupt() -> void:
 	if windup_left >= 0.0:
 		windup_left = -1.0
 		_disc.visible = false
 		_next_windup = battle.clock + BattleTuning.berserker_interval * 0.5
+		_play("hit", true)
 
 func apply_stun(sec: float) -> void:
 	super.apply_stun(sec)
@@ -64,6 +67,8 @@ func _physics_process(delta: float) -> void:
 		if battle.is_over:
 			return
 		windup_left -= delta * battle.world_speed
+		if anim:  # the heavy chop connects exactly when the windup ends
+			anim.speed_scale = battle.world_speed * CharFactory.hit_time("brute", "attack_heavy") / BattleTuning.berserker_windup
 		var p := 1.0 - maxf(windup_left, 0.0) / BattleTuning.berserker_windup
 		var r := BattleTuning.berserker_radius * p
 		_disc.scale = Vector3(r, 1, r)
