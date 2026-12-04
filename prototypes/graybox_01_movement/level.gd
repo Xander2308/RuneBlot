@@ -6,7 +6,7 @@ extends Node3D
 const SIZE := Vector2(60, 40)
 const SPAWN := Vector3(-24, 0, 0)
 
-const C_FLOOR := Color(0.78, 0.79, 0.77)
+const C_FLOOR := Color(0.62, 0.64, 0.61)
 const C_OBST := Color(0.5, 0.51, 0.5)
 const C_TREE := Color(0.42, 0.5, 0.42)
 const C_BRIDGE := Color(0.55, 0.48, 0.4)
