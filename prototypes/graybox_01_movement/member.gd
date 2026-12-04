@@ -14,7 +14,10 @@ const ROLE_COLORS := {
 const ROLE_SPEED := { Role.LEADER: 1.0, Role.SHIELD: 0.95, Role.WARRIOR: 1.0, Role.ARCHER: 1.05, Role.MAGE: 0.9 }
 const ACCEL := 50.0
 const TURN_SPEED := 10.0
+const IDLE_TURN_SPEED := 2.0
+const IDLE_MAX_TURN := 0.6  ## rad/s cap for idle head turns
 const DEADBAND := 0.15  ## m/s; below this a figure stands still
+const FEELER_MIN_INTENT := 0.5  ## m/s; feelers only act when the figure really wants to move
 
 var role: Role = Role.WARRIOR
 var speed_mul := 1.0
@@ -62,8 +65,9 @@ func pos2() -> Vector2:
 	return Vector2(global_position.x, global_position.z)
 
 ## Accelerate toward desired velocity (+ obstacle feelers), clamp, move.
-func steer(desired: Vector2, cap: float, delta: float) -> void:
-	desired += _feeler_push(desired)
+func steer(desired: Vector2, cap: float, delta: float, use_feelers := true) -> void:
+	if use_feelers:
+		desired += _feeler_push(desired)
 	if desired.length() < DEADBAND:
 		desired = Vector2.ZERO
 	var v := vel2().move_toward(desired, ACCEL * delta)
@@ -75,19 +79,25 @@ func steer(desired: Vector2, cap: float, delta: float) -> void:
 
 func _turn(delta: float) -> void:
 	var dir := vel2()
+	var rate := TURN_SPEED
 	if dir.length() < 0.3:
 		dir = face_dir
+		rate = IDLE_TURN_SPEED  # standing figures turn their heads calmly
 	if dir.length() < 0.01:
 		return
 	var target := atan2(-dir.x, -dir.y)
-	rotation.y = lerp_angle(rotation.y, target, 1.0 - exp(-TURN_SPEED * delta))
+	var step := angle_difference(rotation.y, target) * (1.0 - exp(-rate * delta))
+	if rate == IDLE_TURN_SPEED:
+		step = clampf(step, -IDLE_MAX_TURN * delta, IDLE_MAX_TURN * delta)
+	rotation.y += step
 
 func _feeler_push(desired: Vector2) -> Vector2:
-	var v := vel2()
-	if v.length() < 0.2 or not is_inside_tree():
+	# feelers look where the figure WANTS to go (not where it currently drifts):
+	# using the current velocity made figures flip back and forth near obstacles
+	if desired.length() < FEELER_MIN_INTENT or not is_inside_tree():
 		return Vector2.ZERO
 	var space := get_world_3d().direct_space_state
-	var fwd := v.normalized()
+	var fwd := desired.normalized()
 	var push := Vector2.ZERO
 	var origin := global_position + Vector3(0, 0.3, 0)
 	var length := Tuning.obstacle_feeler
@@ -103,10 +113,7 @@ func _feeler_push(desired: Vector2) -> Vector2:
 		push += n * strength
 		# slide around the obstacle instead of pushing straight back (avoids dead ends)
 		var tangent := n.orthogonal()
-		var want := desired.normalized() if desired.length() > 0.01 else fwd
-		var side := tangent.dot(want)
-		if absf(side) < 0.2:
-			side = tangent.dot(fwd)
+		var side := tangent.dot(fwd)
 		if absf(side) < 0.05:
 			side = 1.0 if int(role) % 2 == 0 else -1.0
 		push += tangent * signf(side) * strength

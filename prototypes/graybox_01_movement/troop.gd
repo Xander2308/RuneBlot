@@ -21,8 +21,14 @@ var _members: Array[TroopMember] = []
 var _net_v: Array[Vector2] = []
 var _stuck: Array[float] = []
 var _prev_pos: Array[Vector2] = []
+var _clock := 0.0
 var _regroup_time := 0.0
+var _repath_timer := 0.0
+var _regroup_path: Array[PackedVector3Array] = []
+var _regroup_idx: Array[int] = []
 var _parked: Array[bool] = []
+var _idle_target: Array[Vector2] = []
+var _needs_target: Array[bool] = []
 var _park_face: Array[Vector2] = []
 var _cache_target: Array[Vector2] = []
 var _cache_age: Array[int] = []
@@ -60,18 +66,25 @@ func spawn(at: Vector3, seed: int) -> void:
 		m.global_position = Vector3(w.x, 0, w.y)
 		_members.append(m)
 		_stuck.append(0.0)
+		_regroup_path.append(PackedVector3Array())
+		_regroup_idx.append(1)
 		_parked.append(false)
+		_idle_target.append(Vector2.ZERO)
+		_needs_target.append(false)
 		_park_face.append(Vector2.ZERO)
 		_cache_target.append(Vector2.ZERO)
 		_cache_age.append(TRAIL_RESCAN_TICKS)
 
 const TRAIL_MAX := 80
-const REGROUP_DURATION := 3.0
-const REGROUP_JUMP_DIST := 12.0  ## farther than this → jump straight back
-const REGROUP_SPEED_MUL := 1.6
-const REGROUP_STUCK_JUMP := 1.0  ## s blocked while regrouping → jump
-const PARK_SPEED := 0.5  ## m/s; slower than this while the troop stands → figure parks
-const PARK_FORCE_AFTER := 1.5  ## s after idle starts: everyone parks
+const IDLE_LOOK_ANGLE := 0.7  ## rad, how far an idle figure looks left/right
+const IDLE_LOOK_SPEED := 0.6  ## rad/s base rhythm of the look-around
+const REGROUP_TIMEOUT := 20.0  ## s; safety stop for a regroup run
+const REGROUP_NEAR := 5.0  ## m; figures closer than this just keep following
+const REGROUP_SPEED_MUL := 1.0  ## × member top speed (already faster than the leader)
+const REGROUP_REPATH := 1.0  ## s between path updates (the leader may move)
+const PARK_MIN_GAP := 1.0  ## m; spacing between parked figures
+const PARK_ARRIVE := 0.12  ## m; close enough to its idle spot → park
+const IDLE_MOVE_SPEED := 2.5  ## m/s; calm walk to the idle spot
 const TRAIL_SCAN := 24  ## crumbs checked for line of sight
 const TRAIL_RESCAN_TICKS := 6
 const IDLE_DAMPING_MUL := 10.0
@@ -137,32 +150,100 @@ func _visible_wide(a: Vector2, b: Vector2) -> bool:
 	var side := d.normalized().orthogonal() * 0.35
 	return _visible(a, b) and _visible(a + side, b + side) and _visible(a - side, b - side)
 
-## Sammeln (R): for a few seconds everyone hurries back; figures that are far away
-## or can't get through jump to their place.
+## Sammeln (R): every follower farther than REGROUP_NEAR runs the shortest way
+## (navigation mesh) back to the troop at boosted speed. No teleporting.
 func regroup() -> void:
-	_regroup_time = REGROUP_DURATION
-	var lp := leader.pos2()
-	var offs := FollowModes.formation_offsets(FollowModes.Shape.WEDGE, _members.size(), Tuning.spacing)
-	for i in _members.size():
-		if _members[i].pos2().distance_to(lp) > REGROUP_JUMP_DIST:
-			_jump_to_slot(i, offs[i], lp)
+	_regroup_time = REGROUP_TIMEOUT
+	_repath_timer = 0.0
+	_update_regroup_paths()
 
-func _jump_to_slot(i: int, offset: Vector2, lp: Vector2) -> void:
-	var target := FollowModes.to_world(offset, lp, heading)
-	if not _visible_wide(lp, target):
-		target = lp + Vector2(0, 1).rotated(heading) * Tuning.spacing  # right behind the leader
-	var m := _members[i]
-	m.global_position = Vector3(target.x, 0, target.y)
-	m.velocity = Vector3.ZERO
-	if _net_v.size() > i:
-		_net_v[i] = Vector2.ZERO
-	_stuck[i] = 0.0
-	m.scale = Vector3.ONE * 0.3
-	var tw := m.create_tween()
-	tw.tween_property(m, "scale", Vector3.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+func _update_regroup_paths() -> void:
+	var map := get_world_3d().navigation_map
+	var lp := leader.pos2()
+	for i in _members.size():
+		var p := _members[i].pos2()
+		if p.distance_to(lp) <= REGROUP_NEAR:
+			_regroup_path[i] = PackedVector3Array()
+			continue
+		var to := lp + Vector2(0, 1).rotated(heading) * Tuning.spacing
+		_regroup_path[i] = NavigationServer3D.map_get_path(map, Vector3(p.x, 0, p.y), Vector3(to.x, 0, to.y), true)
+		_regroup_idx[i] = 1
+
+## Next waypoint on the follower's regroup path, or null when it is back.
+func _regroup_waypoint(i: int, p: Vector2, lp: Vector2) -> Variant:
+	var path: PackedVector3Array = _regroup_path[i]
+	if path.is_empty() or p.distance_to(lp) <= REGROUP_NEAR * 0.6:
+		_regroup_path[i] = PackedVector3Array()
+		return null
+	while _regroup_idx[i] < path.size():
+		var w := Vector2(path[_regroup_idx[i]].x, path[_regroup_idx[i]].z)
+		if p.distance_to(w) > 0.6:
+			return w
+		_regroup_idx[i] += 1
+	_regroup_path[i] = PackedVector3Array()
+	return null
+
+## Fixed idle spots: formation → its slot (if reachable), net/swarm → where it stands;
+## then pushed apart until nobody is closer than PARK_MIN_GAP (leader stays fixed).
+func _plan_idle_targets(pos: Array[Vector2], offs: Array[Vector2], lp: Vector2) -> void:
+	var n := pos.size()
+	for i in n:
+		var t := pos[i]
+		if mode == Mode.FORMATION:
+			var slot := FollowModes.to_world(offs[i], lp, heading)
+			if _visible_wide(pos[i], slot):
+				t = slot
+		_idle_target[i] = t
+		_parked[i] = false
+		_needs_target[i] = false
+	for _it in 30:
+		for i in n:
+			var away := _idle_target[i] - lp
+			if away.length() < PARK_MIN_GAP:
+				_idle_target[i] = lp + (away.normalized() if away.length() > 1e-3 else Vector2.RIGHT.rotated(i)) * PARK_MIN_GAP
+			for j in range(i + 1, n):
+				var d := _idle_target[i] - _idle_target[j]
+				var dist := d.length()
+				if dist < PARK_MIN_GAP:
+					var dir := d / dist if dist > 1e-3 else Vector2.RIGHT.rotated(2.39996 * i)
+					var push := (PARK_MIN_GAP - dist) * 0.5
+					_idle_target[i] += dir * push
+					_idle_target[j] -= dir * push
+	for i in n:
+		if not _visible_wide(pos[i], _idle_target[i]):
+			_idle_target[i] = pos[i]
+
+## One figure joins a standing troop: the free spot nearest to where it is
+## (candidates on rings around the leader, at least PARK_MIN_GAP from everyone).
+func _relaxed_spot(i: int, p: Vector2, lp: Vector2) -> Vector2:
+	var others: Array[Vector2] = [lp]
+	for j in _members.size():
+		if j != i:
+			others.append(_idle_target[j] if not _needs_target[j] else _members[j].pos2())
+	var cands: Array[Vector2] = [p]
+	for ring in range(2, 13):
+		var r := ring * 0.5
+		var steps := 8 + ring * 2
+		for k in steps:
+			cands.append(lp + Vector2.RIGHT.rotated(TAU * k / steps) * r)
+	cands.sort_custom(func(a, b): return p.distance_squared_to(a) < p.distance_squared_to(b))
+	for c in cands:
+		var free := true
+		for o in others:
+			if c.distance_to(o) < PARK_MIN_GAP:
+				free = false
+				break
+		if free and _visible_wide(p, c):
+			return c
+	return p
 
 func is_regrouping() -> bool:
-	return _regroup_time > 0.0
+	if _regroup_time <= 0.0:
+		return false
+	for path in _regroup_path:
+		if not path.is_empty():
+			return true
+	return false
 
 func members() -> Array[TroopMember]:
 	return _members
@@ -173,6 +254,7 @@ func cycle_shape() -> void:
 func _physics_process(delta: float) -> void:
 	if leader == null:
 		return
+	_clock += delta
 	var t := Tuning.snapshot()
 	if idle:
 		t["net_damping"] = float(t["net_damping"]) * IDLE_DAMPING_MUL
@@ -192,6 +274,7 @@ func _physics_process(delta: float) -> void:
 		heading = lerp_angle(heading, target_h, 1.0 - exp(-Tuning.formation_turn_smooth * delta))
 	# idle detection
 	_still_time = _still_time + delta if lv.length() < 0.2 else 0.0
+	var was_idle := idle
 	idle = _still_time >= Tuning.idle_delay
 	var gather := Tuning.idle_gather if idle else 1.0
 	var n := _members.size()
@@ -208,22 +291,25 @@ func _physics_process(delta: float) -> void:
 	var vel_l: Array[Vector2] = vel.duplicate()
 	vel_l.append(lv)
 	var cap := Tuning.leader_max_speed * Tuning.member_speed_factor
+	var boost := cap * REGROUP_SPEED_MUL
 	if _regroup_time > 0.0:
 		_regroup_time -= delta
-		cap *= REGROUP_SPEED_MUL
+		_repath_timer += delta
+		if _repath_timer >= REGROUP_REPATH:
+			_repath_timer = 0.0
+			_update_regroup_paths()
 	var centroid := Vector2.ZERO
 	for p in pos:
 		centroid += p
 	centroid /= n
 	var behind := lp + Vector2(0, 1).rotated(heading) * Tuning.spacing * 2.0
+	if idle and not was_idle:
+		_plan_idle_targets(pos, offs, lp)
 	for i in n:
 		var m := _members[i]
 		var slot := FollowModes.to_world(offs[i], lp, heading)
 		var moved := pos[i].distance_to(_prev_pos[i]) / delta if _prev_pos.size() == n else 99.0
 		_stuck[i] = _stuck[i] + delta if (moved < 0.4 and pos[i].distance_to(slot) > 1.5) else 0.0
-		if _regroup_time > 0.0 and _stuck[i] > REGROUP_STUCK_JUMP:
-			_jump_to_slot(i, offs[i], lp)
-			pos[i] = m.pos2()
 		slot = _reachable(i, pos[i], slot, lp)
 		var desired := Vector2.ZERO
 		match mode:
@@ -245,16 +331,37 @@ func _physics_process(delta: float) -> void:
 			desired += FollowModes.separation(i, pos_l, Tuning.separation_radius) * cap
 		desired = _leader_avoid(pos[i], lp, desired, cap)
 		desired = FollowModes.clamp_vec(desired, cap * minf(m.speed_mul, 1.0) if mode == Mode.FORMATION else cap)
-		# parking: once the troop stands, a figure that has (nearly) arrived stops for good
+		var regroup_w: Variant = _regroup_waypoint(i, pos[i], lp) if _regroup_time > 0.0 else null
+		if regroup_w != null:
+			_parked[i] = false
+			_needs_target[i] = true
+			desired = (regroup_w - pos[i]).normalized() * boost + FollowModes.separation(i, pos_l, Tuning.separation_radius) * cap
+			if _net_v.size() > i:
+				_net_v[i] = desired
+			m.face_dir = Vector2.ZERO
+			m.steer(desired, boost, delta)
+			continue
 		if not idle:
 			_parked[i] = false
-		elif not _parked[i] and (vel[i].length() < PARK_SPEED or _still_time > Tuning.idle_delay + PARK_FORCE_AFTER):
-			_parked[i] = true
-			_park_face[i] = pos[i] - centroid
-		if _parked[i]:
-			desired = Vector2.ZERO
-			m.face_dir = _park_face[i]
-		else:
-			m.face_dir = (pos[i] - centroid) if idle else Vector2.ZERO
-		m.steer(desired, cap, delta)
+			m.face_dir = Vector2.ZERO
+			m.steer(desired, cap, delta)
+			continue
+		# standing troop: walk calmly to a fixed spot (planned once, overlap-free), then park
+		if _needs_target[i]:
+			_needs_target[i] = false
+			_idle_target[i] = _relaxed_spot(i, pos[i], lp)
+			_parked[i] = false
+		if not _parked[i]:
+			if pos[i].distance_to(_idle_target[i]) < PARK_ARRIVE:
+				_parked[i] = true
+				_park_face[i] = pos[i] - centroid
+			else:
+				m.face_dir = Vector2.ZERO
+				# line of sight to the spot was checked when planning: no feelers (they fought the arrive)
+				m.steer(FollowModes.arrive(pos[i], vel[i], _idle_target[i], IDLE_MOVE_SPEED), cap, delta, false)
+				continue
+		# parked: stand still, slow look-around with its own rhythm
+		var w := IDLE_LOOK_SPEED * (0.7 + 0.15 * (i % 4))
+		m.face_dir = _park_face[i].rotated(sin(_clock * w + i * 1.7) * IDLE_LOOK_ANGLE)
+		m.steer(Vector2.ZERO, cap, delta, false)
 	_prev_pos = pos

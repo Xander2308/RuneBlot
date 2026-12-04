@@ -49,6 +49,28 @@ func build() -> void:
 	_box(Vector3(26.25, 1, 8), Vector3(0.5, 2, 21), C_OBST, true, true)    # east
 	_box(Vector3(18.5, 1, 2.25), Vector3(7, 2, 0.5), C_OBST, true, true)   # north
 	_box(Vector3(21.75, 1, 11), Vector3(0.5, 2, 18), C_OBST, true, true)   # west
+	bake_nav()
+
+var nav_region: NavigationRegion3D
+
+## Navigation mesh from the static colliders (used only for "Sammeln").
+func bake_nav() -> void:
+	nav_region = NavigationRegion3D.new()
+	var nm := NavigationMesh.new()
+	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	nm.geometry_collision_mask = 1
+	nm.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_ROOT_NODE_CHILDREN
+	nm.cell_size = 0.25
+	nm.cell_height = 0.25
+	nm.agent_radius = 0.5
+	nm.agent_height = 1.5
+	nm.agent_max_climb = 0.25
+	nav_region.navigation_mesh = nm
+	add_child(nav_region)
+	var src := NavigationMeshSourceGeometryData3D.new()
+	NavigationServer3D.parse_source_geometry_data(nm, src, self)
+	NavigationServer3D.bake_from_source_geometry_data(nm, src)
+	NavigationServer3D.region_set_navigation_mesh(nav_region.get_rid(), nm)
 
 func zone_points() -> Dictionary:
 	return {

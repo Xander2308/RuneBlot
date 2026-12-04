@@ -161,41 +161,68 @@ func test_idle_no_jitter() -> void:
 		for tick in 120 * 7:
 			troop.leader.set_script_input(Vector2(1, 0.2) if tick < 120 * 3 else Vector2.ZERO)
 			await tree.physics_frame
-		var p0: Array = troop.members().map(func(m): return _p2(m))
-		var r0: Array = troop.members().map(func(m): return m.rotation.y)
+		var n := troop.members().size()
 		var path_len: Array = []
-		path_len.resize(p0.size())
+		path_len.resize(n)
 		path_len.fill(0.0)
-		var last: Array = p0.duplicate()
-		for tick in 120 * 3:
+		var max_turn: Array = []
+		max_turn.resize(n)
+		max_turn.fill(0.0)
+		var total_turn: Array = []
+		total_turn.resize(n)
+		total_turn.fill(0.0)
+		var last: Array = troop.members().map(func(m): return _p2(m))
+		var last_r: Array = troop.members().map(func(m): return m.rotation.y)
+		for tick in 120 * 6:
 			await tree.physics_frame
-			var now: Array = troop.members().map(func(m): return _p2(m))
-			for i in now.size():
-				path_len[i] += now[i].distance_to(last[i])
-			last = now
-		for i in p0.size():
+			for i in n:
+				var m: TroopMember = troop.members()[i]
+				path_len[i] += _p2(m).distance_to(last[i])
+				var dr := absf(angle_difference(last_r[i], m.rotation.y))
+				max_turn[i] = maxf(max_turn[i], dr * 120.0)
+				total_turn[i] += dr
+				last[i] = _p2(m)
+				last_r[i] = m.rotation.y
+		var lookers := 0
+		for i in n:
 			var m: TroopMember = troop.members()[i]
-			assert_true(path_len[i] < 0.05, "mode %d: %s stands still (moved %.3f m in 3 s)" % [mode, m.role, path_len[i]])
-			assert_true(absf(angle_difference(r0[i], m.rotation.y)) < deg_to_rad(5), "mode %d: %s does not twitch around" % [mode, m.role])
+			assert_true(path_len[i] < 0.05, "mode %d: %s stands still (moved %.3f m in 6 s)" % [mode, m.role, path_len[i]])
+			assert_true(max_turn[i] < deg_to_rad(40), "mode %d: %s turns slowly (max %.0f°/s)" % [mode, m.role, rad_to_deg(max_turn[i])])
+			if total_turn[i] > deg_to_rad(20):
+				lookers += 1
+		assert_true(lookers >= n - 1, "mode %d: idle figures look around (%d of %d)" % [mode, lookers, n])
 		lvl.queue_free()
 		await tree.physics_frame
 
-func test_regroup_brings_lost_figure_back() -> void:
+func test_regroup_runs_back_without_jumping() -> void:
 	var lvl := _make_level()
 	var troop := Troop.new()
 	lvl.add_child(troop)
 	troop.spawn(Vector3(18, 0, 0), 1)
 	troop.mode = Troop.Mode.NET
-	await tree.physics_frame
-	# one figure lost on the far side of the river and the rock wall
+	for i in 10:
+		await tree.physics_frame
+	# three figures lost on the far side of the river and the rock wall
 	troop.members()[3].global_position = Vector3(-20, 0, 12)
+	troop.members()[4].global_position = Vector3(-22, 0, -10)
+	troop.members()[5].global_position = Vector3(-6, 0, 6)
 	await tree.physics_frame
 	troop.regroup()
-	for tick in 120 * 4:
+	var last: Array = troop.members().map(func(m): return _p2(m))
+	var max_jump := 0.0
+	for tick in 120 * 15:
 		troop.leader.set_script_input(Vector2.ZERO)
 		await tree.physics_frame
+		var now: Array = troop.members().map(func(m): return _p2(m))
+		for i in now.size():
+			max_jump = maxf(max_jump, now[i].distance_to(last[i]))
+		last = now
+	assert_true(max_jump < 0.5, "nobody teleports (max tick jump %.2f m)" % max_jump)
 	var lp := _p2(troop.leader)
-	for m in troop.members():
-		assert_true(_p2(m).distance_to(lp) <= 6.0, "%s back with the troop (%.1f m)" % [m.role, _p2(m).distance_to(lp)])
+	var pts: Array = troop.members().map(func(m): return _p2(m))
+	for i in pts.size():
+		assert_true(pts[i].distance_to(lp) <= 6.0, "%s back with the troop (%.1f m)" % [troop.members()[i].role, pts[i].distance_to(lp)])
+		for j in range(i + 1, pts.size()):
+			assert_true(pts[i].distance_to(pts[j]) > 0.5, "figures %d and %d not stacked (%.2f m: %s %s)" % [i, j, pts[i].distance_to(pts[j]), pts[i], pts[j]])
 	lvl.queue_free()
 	await tree.physics_frame

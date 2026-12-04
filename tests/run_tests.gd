@@ -6,8 +6,11 @@ class ErrorCounter extends Logger:
 	var count := 0
 	var last := ""
 	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor_notify: bool, _error_type: int, _script_backtrace: Array[ScriptBacktrace]) -> void:
+		var msg := rationale if rationale != "" else code
+		if msg.contains("Jolt Physics job system"):
+			return  # engine-internal warning when many test worlds pile up; not our code
 		count += 1
-		last = rationale if rationale != "" else code
+		last = msg
 
 var _errors := ErrorCounter.new()
 
@@ -34,7 +37,7 @@ func _run() -> void:
 			var name: String = m["name"]
 			if not name.begins_with("test_"):
 				continue
-			if filt != "" and not (f.contains(filt) or name.contains(filt)):
+			if filt != "" and not Array(filt.split(",")).any(func(x): return f.contains(x) or name.contains(x)):
 				continue
 			var inst: TestBase = script.new()
 			inst.tree = self
