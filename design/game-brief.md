@@ -68,10 +68,12 @@
 ## Behalten
 - Truppenbewegung fühlt sich gut an (Graybox 1, 04.12.2026) · Werte: `prototypes/graybox_01_movement/tuning.gd`
 - Im Stehen: feste Plätze, langsames Umschauen · R = Sammeln, auf dem kürzesten Weg zurücklaufen (kein Springen)
+- Odin-Moment v2 mechanisch gut (Graybox 2, 04.12.2026): Leertaste → Zeitlupe + Kamerafahrt, 8 s Kraftwahl, Würfel fallen automatisch, Zahlen ploppen auf, Echtzeit + Aktion, Kamera fährt raus; Ziele automatisch · Gänsehaut fehlt noch (Grafik, Audio)
 
 ## Vermeiden
 - Nachwerfen / Pech wegretten – der Bonus ist das Quäntchen Glück.
 - Zappeln im Stehen, Figuren, die durcheinanderlaufen, Teleportieren beim Sammeln.
+- Ablaufende Gunst/Sanduhr im Odin-Moment; manuelles Zielen und Werfen (zu viele Schritte).
 - Odin als Dauerbetrieb.
 - Große Builds, die viele Fragen auf einmal beantworten.
 - Zusammengewürfelt wirkende Assets.
