@@ -1,0 +1,119 @@
+# Game Brief: RuneBlót
+
+*Stand: 04.12.2026 · Status: Entwurf zur Freigabe. Markierungen: *(Vorschlag)* = von Claude ergänzt, nicht von Alex gesagt.*
+
+## In deinen Worten
+- „ich habe diese kleine truppe von wikingern (verschiedene klassen, verschiedne charactere). diese manövriere ich durch eine welt. das muss sich schon mal richtig smooth anfühlen. steuer ich den anführer und die truppe folgt in gewissen formationen. kann es ein bisschen freier sein mit einer kleinen schwarm logic. so gedanken würde ich gerne testen. es soll eine schöne gruppendynamik entstehen, ich denk da an diablo 4."
+- „Diese Truppe wird dann überfallen oder stößt auf gegnerische truppen und kann erst mal selbständig kämpfen. ich kann natürlich am start der Reise einfluss auf die truppe nehmen, aber dann kämpfen sie erst mal alleine. Dann der Spannende Moment. Odin greift in den Kampf ein."
+- „im finalen game auch bootsfahren durch wälder schleichen und geheimwege mit versteckten gegenständen … ein kleines diorama auf dem krasse sachen passiert. Odin schaut sich das an und macht was ein gott eben so macht, er hilft einer seite den sieg davon zu tragen."
+- „Ich will auf knopfdruck in den Zeitlupen modus wechseln. Der Modus ist Odin (für ihn ist halt alles Zeitlupe) … mit bisschen chromatic abration am rand."
+- „odin sollte wie superkräfte haben die sich aus der nordischen mythologie speisen … kann man aber skillen und enden mit Ragnarok … ein verheerender meteoriden schauer."
+- Szene: Berserker holt aus → Odin-Modus → eine von 3 vorausgewählten Fähigkeiten (Blitzschlag) → kleine Holzschale rechts, eigene Würfel droppen hinein (Runentafeln, Knochen, Münzen, geschnitzte Würfel; manche Seiten verzaubert) → Schaden 5, Multiplikator-Knochen übereinander = x3, Münze gibt Range-Bonus → Zeitlupe löst sich, Blitz stunnt und schadet.
+- Korrektur zu Diablo 4: „ich meinte eher so eine art flexibles unsichtbares netz. eher wie so eine art schwarm"
+- „jede attacke hat ja schon schaden von haus aus und das ist eben das quentchen glück was man dann ab und an braucht." (kein Nachwerfen)
+
+**Pitch:** Führe eine kleine Wikinger-Bande über ein Diorama – und greif als Odin in Zeitlupe mit Götterkräften und einem Beutel voller Runen, Knochen und Münzen in ihre Kämpfe ein. *(Vorschlag)*
+
+**Genre:** Squad-Abenteuer / Action-Roguelite mit Beutel-Builder (wie ein Deckbuilder, nur mit Wurfteilen). *(Vorschlag)*
+
+**Steuerung:** WASD = Anführer, Truppe folgt · eine Taste = Odin-Modus (Zeitlupe) · Maus = Kraft wählen. Desktop zuerst, Gamepad später. *(Vorschlag für die Belegung)*
+
+**Hooks:** 1) Odin-Modus: Zeitlupe, Kraft wählen, Beutel fällt in die Holzschale, Kombos aus der Lage der Teile. 2) Der Beutel als Deck: Teile sammeln, verzaubern, eigene Kombos bauen.
+
+## Pillars *(Vorschlag, aus deinen Aussagen abgeleitet)*
+1. **Lebendige Bande** – die Truppe bewegt sich smooth und wirkt wie Charaktere, nicht wie Einheiten.
+2. **Göttlicher Eingriff** – Odins Eingreifen ist der Höhepunkt: wuchtig, kampfentscheidend, nie Dauerbetrieb.
+3. **Diorama-Abenteuer** – kleine Welt, auf der krasse Sachen passieren; jede Map ist eine Reise.
+4. **Klein, süß, brutal** – liebevolle Figuren, martialische Kämpfe.
+
+## Look und Referenzen
+- Look: Low-Poly-3D-Diorama; Richtung Bad North / Over the Hill, Figuren liebevoll wie bei Wanderburg; Odin-Modus mit Zeitlupe, entsättigt, chromatische Aberration am Rand.
+- Referenzen: Dicey Dungeons / Balatro (Zufall erzeugt Kombos), Bad North (Diorama, Truppen).
+- Ansicht: 3D · Kamera schräg von oben, folgt dem Anführer.
+- **In den Grayboxes: keine Grafik** – Kapseln und Blöcke, Klassen nur über Farbe/Form.
+
+## Kern-Loop
+- **Sekunden:** Truppe steuern → Begegnung → Truppe kämpft selbst → im richtigen Moment Odin-Modus: Kraft wählen, Beutel werfen → Entladung.
+- **Map:** von der eigenen Stadt zur gegnerischen, mehrere Begegnungen, Funde unterwegs.
+- **Run:** Beutelteile sammeln und verzaubern, Kräfte skillen bis Ragnarök.
+
+## Odin-Modus (Regeln, Stand heute)
+- Wechsel per Knopfdruck in die Zeitlupe. 3 Kräfte sind vor der Reise ausgewählt.
+- Jede Kraft hat **Grundwirkung**; der Beutelwurf gibt nur **Bonus** (Schaden, Multiplikator, Reichweite, …). Kein Nachwerfen.
+- Beutelteile: geschnitzte Würfel, Runentafeln, Knochen, Münzen; Seiten können verzaubert sein. Die Lage zählt (z. B. gestapelte Knochen = Multiplikator). Echte Physik, aber jede Kombo wird in der Schale sofort lesbar angezeigt. *(Vorschlag)*
+- Kräfte aus der nordischen Mythologie in drei Ästen (Zorn, Schutz, List), Abschluss Ragnarök. Liste noch offen.
+- **Offen:** Wie oft darf Odin eingreifen (Gunst-Ressource, Abklingzeit, …)? Wird vor Graybox 3 entschieden.
+
+## Ziel und Scheitern
+- Ziel einer Map: die gegnerische Stadt erreichen und einnehmen. Run: bis zum finalen Ziel kommen. *(Vorschlag)*
+- Scheitern: die Truppe fällt. *(Vorschlag)*
+
+## Features (Prototyp-Umfang, nicht Endspiel)
+- [ ] Truppensteuerung mit Gruppendynamik
+- [ ] Autokampf der Truppe gegen Gegnergruppen
+- [ ] Odin-Modus mit 3 Kräften und Beutelwurf
+- [ ] Beutel mit 4 Teilarten und ersten Verzauberungen
+- [ ] Eine Map von Stadt zu Stadt mit mehreren Begegnungen
+- [ ] Beute zwischen Begegnungen (neue Teile / Verzauberungen)
+
+## Systeme
+- Truppensteuerung · in the slice
+- Autokampf · thin stand-in (ab Graybox 2)
+- Odin-Modus + Beutel · in the slice (Graybox 2)
+- Kräfte-Skilltree bis Ragnarök · later
+- Vorbereitung vor der Reise (Trupp, Kräfte, Beutel wählen) · later
+- Bootsfahren, Schleichen, Geheimwege · later
+- Odins Höhle / Hub, Meta-Progression · later
+
+## Behalten
+- (füllt sich nach dem ersten Testen)
+
+## Vermeiden
+- Nachwerfen / Pech wegretten – der Bonus ist das Quäntchen Glück.
+- Odin als Dauerbetrieb.
+- Große Builds, die viele Fragen auf einmal beantworten.
+- Zusammengewürfelt wirkende Assets.
+
+## Bewusst nicht jetzt
+- Höhle/Hub, Heimatdorf, Ausrüstung, Skilltree, Meta-Progression, Boot/Schleichen/Geheimwege, Grafik, Sound, Handy-Steuerung.
+
+## Bau-Reihenfolge
+1. **Graybox 1 – Bewegung** (siehe unten).
+2. **Graybox 2 – Odin-Moment:** feste Kampfszene, Autokampf, Berserker holt aus, Zeitlupe, 3 Kräfte, Schale mit 4–5 Teilen, Kombo-Anzeige, Entladung.
+3. Bewegung + Begegnung + Odin verbinden; Odins Eingriffs-Limit entscheiden.
+4. Eine Map Stadt → Stadt.
+5. Beute und Beutel-Progression.
+Erst danach: Look, Vorbereitung, Höhle, weitere Systeme.
+
+---
+
+## Graybox 1 – Bewegung
+
+**Frage:** Fühlt sich das Steuern der Truppe smooth an – und welche Folge-Logik erzeugt die schönste Gruppendynamik?
+
+**Inhalt**
+- Eine Graybox-Fläche in Diorama-Größe mit Testzonen: offenes Feld, Baumgruppe (Blöcke), Engpass zwischen Felsen, schmale Brücke, enge Kurve.
+- Truppe aus 8 Figuren (Kapseln): Anführer deutlich markiert; Klassen per Farbe: Schildträger, Krieger, Bogenschützen, Magier. *(Klassen als Vorschlag)*
+- Steuerung: WASD bewegt den Anführer; Kamera schräg von oben folgt weich; Mausrad zoomt.
+- **Drei umschaltbare Folge-Modi** (Tasten 1–3), damit du direkt vergleichen kannst:
+  1. **Feste Formation** – Keil / Linie / Kreis (Taste F wechselt die Form).
+  2. **Elastisches Netz** – jede Figur ist unsichtbar mit ihren Nachbarn und dem Anführer „verfedert“: das Netz dehnt sich, staucht sich an Engstellen und schnappt zurück. *(Alex' Bild vom flexiblen unsichtbaren Netz – Hauptkandidat)*
+  3. **Schwarm** – freie Schwarm-Logik: zusammenhalten, Abstand wahren, gleiche Richtung, dem Anführer folgen.
+- Charakter: Klassen unterscheiden sich leicht in Tempo und Abstand (Schildträger eher vorn, Bogenschützen hinten), kleine Zufallsvariation; steht der Anführer, sammelt sich die Truppe und schaut sich um.
+- **Live-Regler** (Panel ein/aus mit Tab): Tempo, Trägheit, Abstand, Formationsbreite, Netz-Spannung, Schwarm-Stärke – damit wir gute Werte zusammen festnageln.
+
+- Hindernisse *(Claudes Entscheidung)*: keine echte Wegfindung, sondern Ausweich-Steuerung – Formationen ziehen sich an Engstellen von selbst zusammen und fächern danach wieder auf. Genau das Verhalten an Engpass und Brücke ist Teil des Tests.
+- Gelände *(Claudes Entscheidung)*: flach, unsichtbare Ränder, Brücke mit Geländer – niemand fällt herunter. Höhe und Absturz kommen später.
+
+**Nicht drin:** Gegner, Kampf, Odin, Grafik, Sound, Menüs.
+
+**Worauf du beim Test achtest**
+- Fühlt sich der Anführer direkt und smooth an?
+- Welcher Modus wirkt am meisten wie eine Bande?
+- Wie verhalten sie sich am Engpass, auf der Brücke, in der Kurve?
+
+**Test-Weg:** Web-Export auf GitHub Pages (Desktop-Browser, Link), zusätzlich Windows-Download.
+
+**Abbruch-Kriterium:** Fühlt sich nach zwei Tuning-Runden kein Modus gut an, stellen wir die Steuerung selbst in Frage.
+
+**Technik (Claudes Entscheidung):** Godot 4 (aktuelle stabile Version), GDScript, im Repo Xander2308/RuneBlot; die Graybox liegt als eigener Prototyp-Ordner getrennt vom späteren Spiel; alle Tuning-Werte in einer Datei.
