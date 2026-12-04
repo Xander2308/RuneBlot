@@ -28,6 +28,7 @@ const ARENA := Vector2(32, 20)
 @export var seed := 1
 @export var start_delay := -1.0  ## < 0: use BattleTuning.start_delay
 @export var auto_start := true
+@export var with_ui := false  ## battle.tscn: true (Odin mode, bowl, FX, HUD, input)
 
 var world_speed := 1.0
 var clock := 0.0
@@ -38,12 +39,92 @@ var berserker: Berserker
 var _units: Array[CombatUnit] = []
 var _unit_root: Node3D
 var _since_ready := 0.0
+var odin: OdinMode
+var bowl: Bowl
+var fx: OdinFx
+var hud: BattleHud
+var _cam: Camera3D
 
 func _ready() -> void:
 	_build_arena()
 	_unit_root = Node3D.new()
 	add_child(_unit_root)
 	restart()
+	if with_ui:
+		_build_ui()
+
+func _build_ui() -> void:
+	fx = OdinFx.new()
+	add_child(fx)
+	bowl = Bowl.new()
+	odin = OdinMode.new()
+	add_child(odin)
+	hud = BattleHud.new()
+	add_child(hud)
+	hud.setup(self, odin, bowl)
+	odin.setup(self, bowl)
+	odin.state_changed.connect(func(st): fx.set_active(st != OdinMode.State.IDLE))
+	odin.released.connect(show_power_fx)
+	ended.connect(func(v): hud.show_banner(v))
+
+## N: restart everything, also mid-Odin.
+func full_restart() -> void:
+	if odin:
+		odin._close()
+	restart()
+	if fx:
+		fx.set_active(false, true)
+	if hud:
+		hud.hide_banner()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not with_ui:
+		return
+	if event.is_action_pressed("restart"):
+		full_restart()
+	elif event.is_action_pressed("back"):
+		get_tree().change_scene_to_file("res://prototypes/launcher/launcher.tscn")
+	elif event.is_action_pressed("odin"):
+		odin.handle_space()
+	elif event.is_action_pressed("mode_1"):
+		odin.handle_power_key(OdinMode.BLITZ)
+	elif event.is_action_pressed("mode_2"):
+		odin.handle_power_key(OdinMode.ROOTS)
+	elif event.is_action_pressed("mode_3"):
+		odin.handle_power_key(OdinMode.VALKYRIE)
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var hit = _ground_point(event.position)
+		if hit != null:
+			odin.handle_click(hit)
+
+func _ground_point(screen: Vector2) -> Variant:
+	var from := _cam.project_ray_origin(screen)
+	var dir := _cam.project_ray_normal(screen)
+	if absf(dir.y) < 1e-4:
+		return null
+	var t := -from.y / dir.y
+	return from + dir * t if t > 0.0 else null
+
+## Short graybox flash where a power lands.
+func show_power_fx(power: int, at: Vector3) -> void:
+	var colors := [Color(0.75, 0.85, 1.0), Color(0.35, 0.8, 0.3), Color(1.0, 0.85, 0.4)]
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	var r := 0.5 if power != OdinMode.ROOTS else BattleTuning.roots_radius
+	cm.top_radius = r
+	cm.bottom_radius = r
+	cm.height = 12.0 if power != OdinMode.ROOTS else 0.1
+	var m := StandardMaterial3D.new()
+	m.albedo_color = colors[power]
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cm.material = m
+	mi.mesh = cm
+	add_child(mi)
+	mi.global_position = at + Vector3(0, cm.height / 2.0, 0)
+	var tw := create_tween()
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.7)
+	tw.tween_callback(mi.queue_free)
 
 func restart() -> void:
 	for u in _units:
@@ -164,12 +245,12 @@ func _build_arena() -> void:
 	var hz := ARENA.y / 2.0
 	for w in [[Vector3(-hx - 0.5, 1, 0), Vector3(1, 2, ARENA.y)], [Vector3(hx + 0.5, 1, 0), Vector3(1, 2, ARENA.y)], [Vector3(0, 1, -hz - 0.5), Vector3(ARENA.x, 2, 1)], [Vector3(0, 1, hz + 0.5), Vector3(ARENA.x, 2, 1)]]:
 		_box(w[0], w[1], Color.BLACK, false)
-	var cam := Camera3D.new()
-	cam.fov = 45
-	add_child(cam)
-	cam.position = Vector3(0, 19, 15)
-	cam.look_at(Vector3(0, 0, 0.5))
-	cam.current = true
+	_cam = Camera3D.new()
+	_cam.fov = 45
+	add_child(_cam)
+	_cam.position = Vector3(0, 19, 15)
+	_cam.look_at(Vector3(0, 0, 0.5))
+	_cam.current = true
 
 func _box(pos: Vector3, size: Vector3, color: Color, visible_mesh: bool) -> void:
 	var body := StaticBody3D.new()

@@ -4,3 +4,4 @@
 
 [node name="Battle" type="Node3D"]
 script = ExtResource("1")
+with_ui = true

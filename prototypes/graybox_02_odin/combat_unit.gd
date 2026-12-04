@@ -38,6 +38,7 @@ var _hp_front: MeshInstance3D
 var _hp_root: Node3D
 var _status: Label3D
 var _shape: CollisionShape3D
+var _ring: MeshInstance3D
 
 func setup(t: Team, k: String, r: TroopMember.Role, b: Battle) -> void:
 	team = t
@@ -89,6 +90,7 @@ func _build_visuals() -> void:
 		ring.mesh = tm
 		ring.scale = Vector3(1, 0.12, 1)
 		add_child(ring)
+		_ring = ring
 	# hp bar (billboard quads)
 	_hp_root = Node3D.new()
 	_hp_root.position.y = height + 0.35
@@ -103,8 +105,9 @@ func _build_visuals() -> void:
 	_status = Label3D.new()
 	_status.position.y = height + 0.7
 	_status.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_status.font_size = 40
-	_status.outline_size = 8
+	_status.font_size = 96
+	_status.outline_size = 16
+	_status.modulate = Color(1, 0.9, 0.6)
 	_status.no_depth_test = true
 	add_child(_status)
 
@@ -174,6 +177,8 @@ func _die(from: CombatUnit) -> void:
 	position.y = radius
 	_hp_root.visible = false
 	_status.text = ""
+	if _ring:
+		_ring.visible = false
 	_mat.albedo_color = _base_color().darkened(0.45)
 	battle.on_death(self, from)
 	died.emit(self)

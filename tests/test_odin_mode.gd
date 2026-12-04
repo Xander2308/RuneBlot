@@ -166,3 +166,37 @@ func test_valkyrie_revives() -> void:
 	await _wait_idle(o, 6.0)
 	assert_true(u.alive and u.hp >= u.max_hp - 0.01, "revived at full health")
 	await _free(s)
+
+func test_restart_during_mode_is_clean() -> void:
+	var scene: Battle = load("res://prototypes/graybox_02_odin/battle.tscn").instantiate()
+	scene.start_delay = 0.0
+	tree.root.add_child(scene)
+	await tree.process_frame
+	await tree.physics_frame
+	scene.gunst.value = 60
+	scene.odin.try_enter()
+	scene.odin.choose_power(OdinMode.BLITZ)
+	scene.living(CombatUnit.Team.TROOP)[0].take_damage(99999.0, null)
+	scene.full_restart()
+	await tree.process_frame
+	assert_near(scene.world_speed, 1.0, 0.001, "normal speed after restart")
+	assert_true(scene.odin.state == OdinMode.State.IDLE, "odin idle")
+	assert_near(scene.gunst.value, BattleTuning.gunst_start, 0.001, "gunst reset")
+	assert_true(scene.living(CombatUnit.Team.TROOP).size() == 8 and scene.living(CombatUnit.Team.ENEMY).size() == 8, "fresh units")
+	assert_true(not scene.fx.is_active(), "fx off")
+	assert_true(not scene.bowl.visible, "bowl hidden")
+	scene.queue_free()
+	await tree.process_frame
+
+func test_hud_no_focus() -> void:
+	var scene: Battle = load("res://prototypes/graybox_02_odin/battle.tscn").instantiate()
+	tree.root.add_child(scene)
+	await tree.process_frame
+	var stack: Array = [scene.hud]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Control:
+			assert_true(n.focus_mode == Control.FOCUS_NONE, "%s takes no focus" % n.name)
+		stack.append_array(n.get_children())
+	scene.queue_free()
+	await tree.process_frame

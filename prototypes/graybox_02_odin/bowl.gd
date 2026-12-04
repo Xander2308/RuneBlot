@@ -40,7 +40,7 @@ func _ready() -> void:
 
 func _build_world() -> void:
 	var cam := Camera3D.new()
-	cam.position = Vector3(0, 1.85, 1.35)
+	cam.position = Vector3(0, 2.35, 1.75)
 	cam.fov = 42
 	viewport.add_child(cam)
 	cam.look_at(Vector3(0, 0, 0.05))
@@ -101,8 +101,10 @@ func _build_world() -> void:
 	rune = _piece(BoxShape3D.new(), Vector3(0.4, 0.08, 0.08), 0.15, Color(0.55, 0.42, 0.3), "box")
 	_pip_marks()
 	_sum_label = Label3D.new()
-	_sum_label.position = Vector3(0, 0.05, RADIUS + 0.35)
+	_sum_label.position = Vector3(0, 0.12, RADIUS * 0.75)
 	_sum_label.font_size = 64
+	_sum_label.pixel_size = 0.0028
+	_sum_label.no_depth_test = true
 	_sum_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_sum_label.modulate = Color(1, 0.92, 0.6)
 	_sum_label.outline_size = 12
@@ -152,6 +154,7 @@ func _piece(shape: Shape3D, dims: Vector3, mass: float, color: Color, kind: Stri
 	_pieces.append(rb)
 	var l := Label3D.new()
 	l.font_size = 48
+	l.pixel_size = 0.0022
 	l.outline_size = 10
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
@@ -261,7 +264,8 @@ func show_combo(r: Dictionary, combo: Dictionary) -> void:
 	_label(die, str(r.die))
 	if int(combo.multiplier) > 1:
 		_label(bone_a, "×%d" % combo.multiplier)
-	_label(coin, "Reichweite +" if r.coin else "–")
+	if r.coin:
+		_label(coin, "Reichweite +")
 	_label(rune, BagRules.RUNE_NAMES[r.rune])
 	_sum_label.text = "Bonus %d" % roundi(combo.bonus)
 	_sum_label.visible = true
@@ -275,7 +279,7 @@ func hide_labels() -> void:
 func _label(p: RigidBody3D, text: String) -> void:
 	var l: Label3D = _labels[p]
 	l.text = text
-	l.position = p.position + Vector3(0, 0.3, 0)
+	l.position = p.position + Vector3(0, 0.18, 0)
 	l.visible = true
 
 static func _up_local(b: Basis) -> Vector3:
