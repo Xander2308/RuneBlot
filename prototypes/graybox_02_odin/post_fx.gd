@@ -5,9 +5,9 @@ extends CanvasLayer
 const SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
-uniform float grain = 0.03;
-uniform float sharpen = 0.4;
-uniform float vignette = 0.28;
+uniform float grain = 0.014;
+uniform float sharpen = 0.28;
+uniform float vignette = 0.22;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	vec2 px = SCREEN_PIXEL_SIZE;

@@ -95,8 +95,8 @@ func _build_visuals() -> void:
 	if team == Team.ENEMY or model != null:
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
-		tm.inner_radius = radius + 0.12
-		tm.outer_radius = radius + 0.22
+		tm.inner_radius = radius + 0.14
+		tm.outer_radius = radius + 0.2
 		var rm := StandardMaterial3D.new()
 		var rc := RING_TROOP if team == Team.TROOP else RING_ENEMY
 		rm.albedo_color = rc if model != null else C_ENEMY_RING
@@ -104,7 +104,8 @@ func _build_visuals() -> void:
 		if model != null:
 			rm.emission_enabled = true
 			rm.emission = rc
-			rm.emission_energy_multiplier = 1.6 if role == TroopMember.Role.LEADER else 0.9
+			rm.emission_energy_multiplier = 0.6 if role == TroopMember.Role.LEADER else 0.25
+			rm.albedo_color = rc.darkened(0.25)
 		tm.material = rm
 		ring.mesh = tm
 		ring.scale = Vector3(1, 0.1, 1)
@@ -267,6 +268,8 @@ func _physics_process(delta: float) -> void:
 	_hp_front.position.x = -0.45 * (1.0 - _hp_front.scale.x)
 	_update_status()
 	_animate_tick(delta)
+	if model != null:
+		_hp_root.visible = alive and hp < max_hp - 0.5
 	if _hit_at >= 0.0 and battle.clock >= _hit_at:
 		_land_hit()
 	if not battle.started or battle.is_over:

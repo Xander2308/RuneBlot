@@ -18,16 +18,16 @@ static func make_environment(web: bool) -> Environment:
 	e.background_color = Color(0.06, 0.07, 0.09)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.3, 0.36, 0.48)
-	e.ambient_light_energy = 0.8
+	e.ambient_light_energy = 1.05
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.tonemap_exposure = 1.3
+	e.tonemap_exposure = 1.35
 	e.glow_enabled = true
 	e.glow_intensity = 0.65
 	e.glow_bloom = 0.08
 	e.glow_hdr_threshold = 1.1
 	e.adjustment_enabled = true
 	e.adjustment_saturation = 1.0
-	e.adjustment_contrast = 1.12
+	e.adjustment_contrast = 1.18
 	e.adjustment_brightness = 1.04
 	if web:
 		e.fog_enabled = true
@@ -41,7 +41,7 @@ static func make_environment(web: bool) -> Environment:
 		e.ssr_max_steps = 48
 		e.ssao_intensity = 1.6
 		e.volumetric_fog_enabled = true
-		e.volumetric_fog_density = 0.016
+		e.volumetric_fog_density = 0.008
 		e.volumetric_fog_albedo = Color(0.5, 0.56, 0.66)
 		e.volumetric_fog_anisotropy = 0.6
 		e.volumetric_fog_length = 70.0
@@ -60,7 +60,7 @@ static func dress(root: Node3D, arena: Vector2) -> void:
 	root.add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color(0.95, 0.72, 0.55)   # last dusk light, low and weak
-	sun.light_energy = 0.9
+	sun.light_energy = 1.3
 	sun.light_volumetric_fog_energy = 2.0
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 45.0
@@ -87,7 +87,7 @@ static func ground_mist(arena: Vector2) -> FogVolume:
 	fv.size = Vector3(arena.x + 20, 1.6, arena.y + 16)
 	fv.position.y = 0.3
 	var fm := FogMaterial.new()
-	fm.density = 0.14
+	fm.density = 0.08
 	fm.albedo = Color(0.6, 0.65, 0.7)
 	fm.height_falloff = 1.2
 	fm.edge_fade = 0.4
@@ -121,27 +121,27 @@ uniform vec3 mud_b : source_color = vec3(0.24, 0.19, 0.13);
 uniform vec3 grass_a : source_color = vec3(0.15, 0.2, 0.08);
 uniform vec3 grass_b : source_color = vec3(0.26, 0.3, 0.12);
 uniform vec3 gravel : source_color = vec3(0.42, 0.4, 0.36);
-uniform vec3 wet : source_color = vec3(0.09, 0.09, 0.085);
+uniform vec3 wet : source_color = vec3(0.16, 0.15, 0.14);
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec2 muv = wpos.xz / ground_size + 0.5;
 	vec3 m = texture(mask, muv).rgb;
-	float d = texture(detail, wpos.xz * 0.18).r;
-	float d2 = texture(detail, wpos.xz * 0.9).r;
+	float d = texture(detail, wpos.xz * 0.07).r;
+	float d2 = texture(detail, wpos.xz * 0.35).r;
 	vec3 col = mix(mud_a, mud_b, d);
 	col = mix(col, mix(grass_a, grass_b, d2), smoothstep(0.45, 0.7, m.r));
-	col = mix(col, gravel * (0.8 + d2 * 0.4), smoothstep(0.62, 0.8, m.b) * 0.8);
+	col = mix(col, gravel * (0.8 + d2 * 0.4), smoothstep(0.7, 0.85, m.b) * 0.5);
 	float puddle = smoothstep(0.66, 0.7, m.g);
 	float rim = smoothstep(0.58, 0.67, m.g) - puddle;   // darker wet rim around puddles
-	col *= 1.0 - rim * 0.4;  // dark wet mud around the water
+	col *= 1.0 - rim * 0.15;  // slightly darker wet mud around the water
 	col = mix(col, wet, puddle);
 	ALBEDO = col;
 	float wetness = (1.0 - smoothstep(0.4, 0.7, m.r)) * (0.6 + d2 * 0.4);   // mud glistens, grass stays matte
-	ROUGHNESS = mix(mix(0.9, 0.38, wetness), 0.03, puddle);
+	ROUGHNESS = mix(mix(0.9, 0.45, wetness), 0.03, puddle);
 	SPECULAR = mix(mix(0.3, 0.6, wetness), 0.9, puddle);
-	NORMAL_MAP = mix(texture(detail_n, wpos.xz * 0.35).rgb, vec3(0.5, 0.5, 1.0), puddle);
-	NORMAL_MAP_DEPTH = 1.2;
+	NORMAL_MAP = mix(texture(detail_n, wpos.xz * 0.12).rgb, vec3(0.5, 0.5, 1.0), puddle);
+	NORMAL_MAP_DEPTH = 0.4;
 }
 """
 
@@ -166,7 +166,7 @@ static func make_ground_mask(size: Vector2) -> Image:
 			var w := Vector2((x / 255.0 - 0.5) * size.x, (y / 255.0 - 0.5) * size.y)
 			# more grass toward the edges, trampled mud in the middle of the field
 			var edge := clampf((absf(w.x) / (size.x * 0.5) + absf(w.y) / (size.y * 0.5)) * 0.6, 0.0, 1.0)
-			var g := clampf(ng.get_noise_2dv(w) * 0.5 + 0.35 + edge * 0.35, 0.0, 1.0)
+			var g := clampf(ng.get_noise_2dv(w) * 0.4 + edge * 0.9 - 0.15, 0.0, 1.0)
 			var p := clampf(np.get_noise_2dv(w) * 0.5 + 0.5, 0.0, 1.0)
 			var b := clampf(nb.get_noise_2dv(w) * 0.5 + 0.45, 0.0, 1.0)
 			img.set_pixel(x, y, Color(g, p, b))
@@ -191,8 +191,25 @@ static func _ground(root: Node3D, arena: Vector2) -> void:
 	pm.material = m
 	mi.mesh = pm
 	root.add_child(mi)
-	root.add_child(_grass(mask, size))
+	_plants(root, mask, size, arena)
 	_debris(root, arena)
+
+## Low-poly plant clumps (grass, ferns, bushes) where the mask is green – mostly at the edges.
+static func _plants(root: Node3D, mask: Image, size: Vector2, arena: Vector2) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var kinds := [["grass_tall.glb", 1.3, 1.9], ["grass_tall.glb", 1.3, 1.9], ["fern_a.glb", 1.2, 1.7], ["fern_b.glb", 1.2, 1.7], ["bush_a.glb", 1.0, 1.4], ["bush_c.glb", 1.0, 1.4]]
+	var placed := 0
+	var tries := 0
+	while placed < 150 and tries < 6000:
+		tries += 1
+		var w := Vector2(rng.randf_range(-size.x / 2 + 4, size.x / 2 - 4), rng.randf_range(-size.y / 2 + 3, size.y / 2 - 3))
+		var px := mask.get_pixel(clampi(int((w.x / size.x + 0.5) * 255), 0, 255), clampi(int((w.y / size.y + 0.5) * 255), 0, 255))
+		if px.r < 0.55 or px.g > 0.62:
+			continue
+		var k: Array = kinds[rng.randi() % kinds.size()]
+		_place(root, PACK + k[0], Vector3(w.x, 0, w.y), rng.randf() * TAU, rng.randf_range(k[1], k[2]))
+		placed += 1
 
 ## Thousands of small grass tufts where the mask is green (one MultiMesh, cheap).
 static func _grass(mask: Image, size: Vector2) -> MultiMeshInstance3D:
@@ -251,20 +268,20 @@ static func _debris(root: Node3D, arena: Vector2) -> void:
 	rng.seed = 31
 	var hx := arena.x / 2.0 - 1.0
 	var hz := arena.y / 2.0 - 1.0
-	for i in 55:  # arrows, stuck at an angle
+	for i in 22:  # arrows, stuck at an angle
 		var a := _place(root, "res://assets/weapons/arrow.glb", Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, 1.3)
 		if a:
 			a.rotation.x = deg_to_rad(rng.randf_range(115, 155))
 			a.position.y = 0.25
 	var weapons := ["round_shield_blue_white", "round_shield_red_blue", "kite_shield", "spear", "short_sword", "sword", "great_axe", "bow", "quiver"]
-	for i in 70:  # dropped weapons and shields, lying in the mud
+	for i in 45:  # dropped weapons and shields, lying in the mud
 		var wname: String = weapons[rng.randi() % weapons.size()]
-		var w := _place(root, "res://assets/weapons/%s.glb" % wname, Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, 1.4)
+		var w := _place(root, "res://assets/weapons/%s.glb" % wname, Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, 1.9)
 		if w:
 			w.rotation.x = PI / 2 + rng.randf_range(-0.12, 0.12)
 			w.position.y = 0.05
-	var bits := [[PACK + "pot.glb", 1.2], [PACK + "jug.glb", 1.2], [PACK + "rocks_a.glb", 1.0], [PACK + "rocks_c.glb", 0.8], [PACK + "logs_c.glb", 1.1]]
-	for i in 18:
+	var bits := [[PACK + "rocks_a.glb", 1.3], [PACK + "rocks_b.glb", 1.2], [PACK + "rocks_c.glb", 1.4], [PACK + "rocks_a.glb", 0.8], [PACK + "logs_c.glb", 1.3]]
+	for i in 28:
 		var it: Array = bits[rng.randi() % bits.size()]
 		_place(root, it[0], Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, it[1])
 	for i in 14:  # old blood in the mud
@@ -385,11 +402,14 @@ static func _fires(root: Node3D, arena: Vector2) -> void:
 		var fire := Node3D.new()
 		fire.position = spot
 		root.add_child(fire)
-		_place(fire, BATTLE + "campfire.glb", Vector3.ZERO, i * 1.3, 1.4)
+		_place(fire, BATTLE + "campfire.glb", Vector3.ZERO, i * 1.3, 1.8)
+		for k in 8:  # ring of stones
+			var a := TAU * k / 8.0 + i
+			_place(fire, PACK + ("rocks_a.glb" if k % 2 else "rocks_c.glb"), Vector3(cos(a), 0, sin(a)) * 0.95, a, 0.55)
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.52, 0.18)
-		l.light_energy = 4.0
-		l.omni_range = 9.0
+		l.light_energy = 5.5
+		l.omni_range = 10.0
 		l.omni_attenuation = 1.4
 		l.light_volumetric_fog_energy = 2.5
 		l.position.y = 0.9
@@ -405,6 +425,7 @@ static func _fires(root: Node3D, arena: Vector2) -> void:
 ## A slow, rising column of smoke.
 static func smoke_column() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.amount = 26
 	p.lifetime = 7.0
 	p.preprocess = 7.0
@@ -510,6 +531,7 @@ static func _soft_quad(color: Color, size: float, additive: bool) -> QuadMesh:
 ## Floating dust and a few embers over the whole battlefield.
 static func ambient_particles(arena: Vector2) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.amount = 260
 	p.lifetime = 9.0
 	p.preprocess = 9.0
@@ -541,6 +563,7 @@ static func ambient_particles(arena: Vector2) -> GPUParticles3D:
 
 static func fire_particles() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.amount = 60
 	p.lifetime = 1.8
 	p.position.y = 0.5
