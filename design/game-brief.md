@@ -42,7 +42,7 @@
 - Jede Kraft hat **Grundwirkung**; der Beutelwurf gibt nur **Bonus** (Schaden, Multiplikator, Reichweite, …). Kein Nachwerfen.
 - Beutelteile: geschnitzte Würfel, Runentafeln, Knochen, Münzen; Seiten können verzaubert sein. Die Lage zählt (z. B. gestapelte Knochen = Multiplikator). Echte Physik, aber jede Kombo wird in der Schale sofort lesbar angezeigt. *(Vorschlag)*
 - Kräfte aus der nordischen Mythologie in drei Ästen (Zorn, Schutz, List), Abschluss Ragnarök. Liste noch offen.
-- **Offen:** Wie oft darf Odin eingreifen (Gunst-Ressource, Abklingzeit, …)? Wird vor Graybox 3 entschieden.
+- **Entschieden (04.12.2026):** Variante C – Zeitlupe (~2 %) mit Gunst-Sanduhr; Details siehe Graybox 2.
 
 ## Ziel und Scheitern
 - Ziel einer Map: die gegnerische Stadt erreichen und einnehmen. Run: bis zum finalen Ziel kommen. *(Vorschlag)*
@@ -119,3 +119,61 @@ Erst danach: Look, Vorbereitung, Höhle, weitere Systeme.
 **Abbruch-Kriterium:** Fühlt sich nach zwei Tuning-Runden kein Modus gut an, stellen wir die Steuerung selbst in Frage.
 
 **Technik (Claudes Entscheidung):** Godot 4 (aktuelle stabile Version), GDScript, im Repo Xander2308/RuneBlot; die Graybox liegt als eigener Prototyp-Ordner getrennt vom späteren Spiel; alle Tuning-Werte in einer Datei.
+
+---
+
+## Graybox 2 – Odin-Moment
+
+**Frage:** Ist Odins Eingriff ein Highlight – fühlt sich „Zeitlupe → Kraft wählen → Beutel werfen → Entladung“ wuchtig und spannend an, und trägt die Gunst-Sanduhr?
+
+**Szene** *(Vorschlag)*
+- Eigene Szene, kein Laufen über die Map: ein offenes Graybox-Schlachtfeld (Diorama-Größe), feste Kamera schräg von oben, ganze Szene im Blick.
+- Links deine Truppe (dieselben 8 Figuren und Farben wie Graybox 1), rechts 7 Gegner (graue Kapseln mit rotem Ring) + **1 Berserker** (deutlich größer, dunkelrot).
+- Kampf startet nach 2 s automatisch. **R** startet die Szene neu (schnell wiederholen).
+- Ende: eine Seite ist komplett gefallen → Einblendung „Sieg“ / „Niederlage“ + „R – nochmal“.
+
+**Autokampf** *(Vorschlag, bewusst simpel)*
+- Figuren laufen auf den nächsten Gegner zu und greifen an; Bogenschützen und Magier bleiben auf Abstand und schießen.
+- Lebenspunkte als Balken über den Köpfen; Treffer kurz sichtbar (Aufblitzen, kleiner Rückstoß). Gefallene bleiben liegen (umgekippte Kapsel).
+- Der Kampf ist so eingestellt, dass deine Truppe **ohne Odin knapp verliert** – Odin soll den Unterschied machen.
+- **Berserker:** holt alle ~8 s sichtbar zu einem großen Flächenschlag aus (2,5 s Ausholen, roter Kreis am Boden wächst). Trifft er, fallen 2–3 deiner Figuren. Betäuben oder Festhalten unterbricht das Ausholen.
+
+**Odins Gunst**
+- Leiste 0–100 (oben in der Mitte). Füllt sich: **+10 pro besiegtem Gegner, +3 pro eigenem Treffer.** Startwert 50 *(Vorschlag)*.
+- **Leertaste** = Odin-Modus *(Vorschlag)*. Nur möglich, wenn die Gunst mindestens für die billigste Kraft reicht – sonst Leiste/Hinweis ausgegraut.
+- Im Modus: Welt auf **~2 %**, entsättigt, chromatische Aberration am Rand.
+- **Sanduhr:** Solange du **wählst** (Kraft + Ziel), fließt die Gunst mit **5 pro Sekunde** ab. Beim Wählen der Kraft werden ihre Kosten **reserviert** (in der Leiste markiert) – die Sanduhr kann sie nicht mehr auffressen. Läuft der Rest leer, bevor du geworfen hast → Modus endet ohne Eingriff, Reservierung verfällt zurück.
+- Während der Beutel in der Schale rollt, **steht die Sanduhr** (der Wurf soll nie durch Pech beim Rollen scheitern). Beim Entladen werden die reservierten Kosten abgezogen.
+- Leertaste im Wähl-Schritt = Modus abbrechen (verbrauchte Sanduhr-Gunst ist weg); im Wurf-Schritt wirft die Leertaste.
+
+**Ablauf im Modus**
+1. **Kraft wählen:** Tasten **1/2/3** oder Klick auf eine der drei Karten unten. Zu teure Kräfte sind ausgegraut.
+2. **Ziel wählen:** Klick ins Schlachtfeld – Blitz: ein Gegner · Wurzeln: Kreis (Radius 3 m) · Walküren: eine eigene Figur (verwundet oder gefallen).
+3. **Werfen:** Die Holzschale erscheint rechts (eigene kleine 3D-Ansicht, normale Geschwindigkeit). Klick/Leertaste wirft den Beutel; die Teile fallen mit echter Physik. Ab hier steht die Sanduhr.
+4. **Ablesen:** Liegt alles still (max. ~2 s), zeigt die Schale die Kombo direkt an den Teilen (z. B. „5“ am Würfel, „×3“ an den Knochen, „Reichweite +“ an der Münze) und als Summe darunter.
+5. **Entladen:** Kraftkosten werden abgezogen, die Zeitlupe löst sich, die Kraft schlägt ein.
+
+**Kräfte** (Grundwirkung immer – der Beutel gibt nur Bonus)
+- **Thors Blitz** (30 Gunst): Schaden + 2 s Betäubung an einem Gegner. Bonus = Würfelwert × Knochen-Multiplikator auf den Schaden.
+- **Yggdrasils Wurzeln** (20 Gunst): alle Gegner im Kreis 3 s festgehalten. Bonus verlängert die Dauer.
+- **Walküren** (40 Gunst): eine verwundete Figur voll heilen oder eine gefallene zurückholen. Bonus = Schild/extra Lebenspunkte.
+
+**Beutel (5 Teile)**
+- **Schadenswürfel W6:** Augenzahl = Grundbonus.
+- **2 Knochen:** einzeln ×1; berühren sich ×2; liegen übereinander ×3.
+- **Münze:** Kopf = Reichweite/Radius +50 % (Blitz springt dann auf einen zweiten Gegner über); Zahl = nichts.
+- **Runentafel** (4 Seiten): Thurisaz = +1 s Betäubung/Festhalten · Sowilo = +50 % Bonus · Algiz = Truppe kurz geschützt · Isa = nichts.
+
+**Nur dieses Limit-Modell** (Sanduhr), keine umschaltbaren Alternativen *(Claudes Entscheidung – du hast C gewählt)*.
+
+**Nicht drin:** Truppensteuerung/Laufen, Beute, Beutel zusammenstellen, Skilltree, Höhle, Grafik, Sound.
+
+**Worauf du beim Test achtest**
+- Ist der Moment ein Highlight? Fühlt sich der Wechsel in die Zeitlupe gut an?
+- Erzeugt die Sanduhr gute Spannung – oder Hektik?
+- Liest du die Kombo in der Schale sofort?
+- Macht Odin den Unterschied zwischen Niederlage und Sieg?
+
+**Test-Weg:** wie Graybox 1 (GitHub-Pages-Link, Windows-Download). Graybox 1 bleibt erreichbar (Umschalten im Startbildschirm oder per Taste) *(Vorschlag)*.
+
+**Abbruch-Kriterium:** Wenn sich der Eingriff nach zwei Tuning-Runden nicht wie ein Highlight anfühlt, stellen wir Ablauf oder Beutel grundsätzlich in Frage.
