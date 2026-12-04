@@ -19,6 +19,11 @@ func _ready() -> void:
 	camera.fov = 45
 	add_child(camera)
 	camera.current = true
+	var attrs := CameraAttributesPractical.new()  # tilt-shift: sharp action, soft fore- and background
+	attrs.dof_blur_far_enabled = true
+	attrs.dof_blur_near_enabled = true
+	attrs.dof_blur_amount = 0.06
+	camera.attributes = attrs
 	_apply(HOME_POS, HOME_LOOK)
 
 func focus(point: Vector3) -> void:
@@ -52,3 +57,10 @@ func _apply(pos: Vector3, look: Vector3) -> void:
 	camera.position = pos
 	_look = look
 	camera.look_at(look, Vector3.UP)
+	var a := camera.attributes as CameraAttributesPractical
+	if a:
+		var d := pos.distance_to(look)
+		a.dof_blur_far_distance = d + 5.0
+		a.dof_blur_far_transition = 9.0
+		a.dof_blur_near_distance = maxf(d - 6.0, 0.5)
+		a.dof_blur_near_transition = 4.0

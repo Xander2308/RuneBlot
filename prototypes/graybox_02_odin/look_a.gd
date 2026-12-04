@@ -22,9 +22,9 @@ static func make_environment(web: bool) -> Environment:
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_exposure = 1.25
 	e.glow_enabled = true
-	e.glow_intensity = 0.7
+	e.glow_intensity = 0.5
 	e.glow_bloom = 0.08
-	e.glow_hdr_threshold = 1.0
+	e.glow_hdr_threshold = 1.4
 	e.adjustment_enabled = true
 	e.adjustment_saturation = 0.92
 	e.adjustment_contrast = 1.12
@@ -62,6 +62,8 @@ static func dress(root: Node3D, arena: Vector2) -> void:
 	sun.light_energy = 2.3
 	sun.light_volumetric_fog_energy = 3.0
 	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 45.0
+	sun.shadow_blur = 0.6
 	sun.rotation_degrees = Vector3(-32, -62, 0)
 	root.add_child(sun)
 	var fill := DirectionalLight3D.new()  # cold rim from the other side keeps silhouettes readable
@@ -75,6 +77,7 @@ static func dress(root: Node3D, arena: Vector2) -> void:
 	_dress_edges(root, arena)
 	_fires(root, arena)
 	root.add_child(ambient_particles(arena))
+	root.add_child(PostFx.new())
 
 ## Low mist lying in the hollows: a FogVolume hugging the ground.
 static func ground_mist(arena: Vector2) -> FogVolume:
@@ -237,12 +240,7 @@ static func _tuft_mesh() -> ArrayMesh:
 			st.set_color(v[1])
 			st.set_normal(Vector3.UP)
 			st.add_vertex(v[0])
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.vertex_color_is_srgb = true
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.roughness = 0.9
-	st.set_material(m)
+	st.set_material(LookMaterials.grass())
 	return st.commit()
 
 ## Battle leftovers: arrows stuck in the mud, dropped shields and spears, logs, broken fences, pots.
@@ -275,9 +273,16 @@ static func _place(root: Node3D, path: String, pos: Vector3, rot: float, scale: 
 	n.scale = Vector3.ONE * scale
 	root.add_child(n)
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).material_override = prop_material()
+		(mi as MeshInstance3D).material_override = prop_material_hq()
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return n
+
+static var _prop_hq: ShaderMaterial
+
+static func prop_material_hq() -> ShaderMaterial:
+	if _prop_hq == null:
+		_prop_hq = LookMaterials.facet(Color(0.9, 0.87, 0.82), Color(1.0, 0.86, 0.62), 0.12, 0.6)
+	return _prop_hq
 
 static var _prop_mat: StandardMaterial3D
 

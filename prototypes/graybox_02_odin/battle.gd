@@ -218,7 +218,7 @@ func show_shot(from: CombatUnit, to: CombatUnit) -> void:
 		m.albedo_color = Color(0.5, 0.85, 1.0)
 		m.emission_enabled = true
 		m.emission = Color(0.4, 0.8, 1.0)
-		m.emission_energy_multiplier = 3.0
+		m.emission_energy_multiplier = 1.4
 	bm.material = m
 	mi.mesh = bm
 	add_child(mi)

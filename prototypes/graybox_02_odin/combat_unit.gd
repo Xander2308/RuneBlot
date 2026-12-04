@@ -144,8 +144,8 @@ func _build_model() -> void:
 		tint = Color(0.62, 0.5, 0.48)
 	elif role == TroopMember.Role.LEADER:
 		tint = Color(1.15, 1.08, 0.95)
-	var m := CharFactory.facet_material().duplicate() as StandardMaterial3D
-	m.albedo_color = tint
+	var rim := Color(1.0, 0.82, 0.5) if team == Team.TROOP else Color(1.0, 0.35, 0.25)
+	var m := LookMaterials.facet(tint, rim, 0.45 if team == Team.TROOP else 0.3, 0.5)
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		for si in (mi as MeshInstance3D).mesh.get_surface_count():
 			(mi as MeshInstance3D).set_surface_override_material(si, m)
