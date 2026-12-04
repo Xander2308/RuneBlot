@@ -54,6 +54,7 @@ static func make_environment(web: bool) -> Environment:
 
 ## Builds sky light, ground, set dressing and ambient particles under `root`.
 static func dress(root: Node3D, arena: Vector2) -> void:
+	_bowl = arena
 	var web := is_web()
 	var we := WorldEnvironment.new()
 	we.environment = make_environment(web)
@@ -122,6 +123,8 @@ uniform sampler2D gravel_albedo : source_color, filter_linear_mipmap_anisotropic
 uniform sampler2D gravel_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grass_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grass_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 ground_size = vec2(62.0, 44.0);
 uniform float tile_m = 3.4;          // metres per texture repeat
 uniform float soften = 0.6;          // mip bias: >0 softens photo detail toward the toy look
@@ -130,7 +133,8 @@ uniform vec3 grade : source_color = vec3(1.0, 0.95, 0.88);
 uniform float brightness = 0.9;
 uniform vec3 wet : source_color = vec3(0.1, 0.095, 0.09);
 varying vec3 wpos;
-void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+varying vec3 wn;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
 vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 void fragment() {
@@ -160,17 +164,32 @@ void fragment() {
 	vec2 uq = w / (tile_m * 1.1) + 0.63;
 	vec3 grs = texture(grass_albedo, uq, soften).rgb;
 	float qw = smoothstep(0.42, 0.62, m.r + (n2 - 0.5) * 0.3 + (lum(grs) - 0.12) * 0.5);
+	qw = max(qw, smoothstep(0.35, 1.3, wpos.y + (n1 - 0.5) * 1.2));   // the bowl's rim is overgrown
 	col = mix(col, grs, qw);
 	nrm = mix(nrm, texture(grass_normal, uq, soften).rgb, qw);
+	// bare rock on the steep slopes of the bowl (side projections, no stretching)
+	float slope = 1.0 - clamp(wn.y, 0.0, 1.0);
+	float rw = smoothstep(0.1, 0.24, slope + (n2 - 0.5) * 0.12 + (n1 - 0.5) * 0.08);
+	vec2 bw = abs(wn.xz) + 0.001;
+	bw /= bw.x + bw.y;
+	vec2 rx = vec2(wpos.z, wpos.y) / (tile_m * 1.3);
+	vec2 rz = vec2(wpos.x, wpos.y) / (tile_m * 1.3) + 0.5;
+	vec3 rck = texture(rock_albedo, rx, soften).rgb * bw.x + texture(rock_albedo, rz, soften).rgb * bw.y;
+	vec3 rckn = texture(rock_normal, rx, soften).rgb * bw.x + texture(rock_normal, rz, soften).rgb * bw.y;
+	col = mix(col, rck * 0.85, rw);
+	nrm = mix(nrm, rckn, rw);
+	qw = max(qw, rw);   // rock is dry too
 	// colour grade toward the target frame: less saturated, warm, a touch darker
 	col = mix(vec3(lum(col)), col, saturation) * grade * brightness;
 	// wet mud: darker and glossy, puddles fill the low (dark) spots of the texture
+	float level = 1.0 - smoothstep(0.05, 0.4, wpos.y);
+	qw = max(qw, 1.0 - level);
 	float wetness = (1.0 - qw) * smoothstep(0.3, 0.75, n1 * 0.7 + m.g * 0.5);   // wet in patches, not everywhere
 	col *= 1.0 - wetness * 0.28;
-	float puddle = smoothstep(0.62, 0.7, m.g + (0.18 - lum(mud)) * 0.5) * (1.0 - qw);
-	float rim = smoothstep(0.5, 0.64, m.g) * (1.0 - puddle) * (1.0 - qw);
+	float puddle = smoothstep(0.72, 0.78, m.g + (0.18 - lum(mud)) * 0.5) * (1.0 - qw);   // small, scattered
+	float rim = smoothstep(0.62, 0.74, m.g) * (1.0 - puddle) * (1.0 - qw);
 	col *= 1.0 - rim * 0.2;
-	col = mix(col, wet, puddle * 0.85);
+	col = mix(col, wet, puddle * 0.7);
 	ALBEDO = col;
 	float cav = 1.0 - lum(mud) * 2.0;   // crevices hold water -> shinier
 	ROUGHNESS = mix(mix(0.95, 0.5 - cav * 0.12, wetness), 0.03, puddle);
@@ -192,13 +211,59 @@ static func ground_material(size: Vector2, mask: Image = null) -> ShaderMaterial
 		mask = make_ground_mask(size)
 	m.set_shader_parameter("mask", ImageTexture.create_from_image(mask))
 	m.set_shader_parameter("detail", _noise_tex(0.02, 3))
-	for k in ["mud", "soil", "gravel", "grass"]:
+	for k in ["mud", "soil", "gravel", "grass", "rock"]:
 		m.set_shader_parameter(k + "_albedo", load(GROUND_TEX + k + "_albedo.jpg"))
 		m.set_shader_parameter(k + "_normal", load(GROUND_TEX + k + "_normal.jpg"))
 	m.set_shader_parameter("ground_size", size)
 	return m
 
 const GROUND_EXTRA := Vector2(30, 24)
+
+static var _bowl := Vector2.ZERO   # arena of the dressed scene; props snap onto the ground
+static var _hn: FastNoiseLite
+
+## Diorama bowl: flat where the units fight, earth walls rising around it – high at the back
+## (they hide the horizon like in the target frame), low at the front so the camera sees in.
+static func ground_height(x: float, z: float, arena: Vector2) -> float:
+	var dx := maxf(absf(x) - (arena.x / 2.0 + 2.0), 0.0)
+	var dz := maxf(absf(z) - (arena.y / 2.0 + 1.8), 0.0)
+	var d := sqrt(dx * dx + dz * dz)
+	if d <= 0.0:
+		return 0.0
+	if _hn == null:
+		_hn = FastNoiseLite.new()
+		_hn.seed = 51
+		_hn.frequency = 0.08
+		_hn.fractal_octaves = 3
+	var n := _hn.get_noise_2d(x, z)
+	var hmax := lerpf(1.6, 5.5, smoothstep(-0.3, 1.0, -z / (arena.y * 0.5)))
+	var rise := smoothstep(0.0, 7.0 + n * 2.0, d)
+	return rise * hmax * (1.0 + n * 0.3) + maxf(n, 0.0) * rise * 1.2
+
+## Ground mesh with the bowl baked in (0.5 m grid, normals + tangents for the normal maps).
+static func ground_mesh(size: Vector2, arena: Vector2) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nx := int(size.x * 2.0)
+	var nz := int(size.y * 2.0)
+	for j in nz + 1:
+		for i in nx + 1:
+			var x := -size.x / 2.0 + size.x * i / nx
+			var z := -size.y / 2.0 + size.y * j / nz
+			st.set_uv(Vector2(x, z))
+			st.add_vertex(Vector3(x, ground_height(x, z, arena), z))
+	for j in nz:
+		for i in nx:
+			var a := j * (nx + 1) + i
+			st.add_index(a)
+			st.add_index(a + 1)
+			st.add_index(a + nx + 1)
+			st.add_index(a + 1)
+			st.add_index(a + nx + 2)
+			st.add_index(a + nx + 1)
+	st.generate_normals()
+	st.generate_tangents()
+	return st.commit()
 
 ## Mask image covering the ground plane: R grass, G puddles, B gravel. Also used on the CPU
 ## to place grass tufts exactly where the ground is green.
@@ -228,13 +293,9 @@ static func make_ground_mask(size: Vector2) -> Image:
 static func _ground(root: Node3D, arena: Vector2) -> void:
 	var size := arena + GROUND_EXTRA
 	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = size
-	pm.subdivide_width = 4
-	pm.subdivide_depth = 4
 	var mask := make_ground_mask(size)
-	pm.material = ground_material(size, mask)
-	mi.mesh = pm
+	mi.mesh = ground_mesh(size, arena)
+	mi.material_override = ground_material(size, mask)
 	root.add_child(mi)
 	_plants(root, mask, size, arena)
 	_debris(root, arena)
@@ -360,6 +421,10 @@ static func _place(root: Node3D, path: String, pos: Vector3, rot: float, scale: 
 	if not ResourceLoader.exists(path):
 		return null
 	var n: Node3D = (load(path) as PackedScene).instantiate()
+	if _bowl != Vector2.ZERO and pos.y == 0.0:
+		var h := ground_height(pos.x, pos.z, _bowl)
+		if h > 0.01:
+			pos.y = h - 0.15   # sink a little so nothing floats on slopes
 	n.position = pos
 	n.rotation.y = rot
 	n.scale = Vector3.ONE * scale
@@ -394,17 +459,24 @@ static func _dress_edges(root: Node3D, arena: Vector2) -> void:
 	rng.seed = 7
 	var hx := arena.x / 2.0
 	var hz := arena.y / 2.0
-	# tall pines along the back and sides: they cut the low sun into shafts through the fog
-	for i in 26:
-		var t := float(i) / 26.0
+	# pines crowd the rim of the bowl: dense at the back, thinner on the sides
+	for i in 46:
 		var pos: Vector3
-		if i < 14:
-			pos = Vector3(lerpf(-hx - 3, hx + 3, t * 26.0 / 14.0), 0, -hz - rng.randf_range(1.0, 5.0))
-		elif i < 20:
-			pos = Vector3(-hx - rng.randf_range(1.5, 5.0), 0, lerpf(-hz, hz, (i - 14) / 6.0))
+		if i < 24:
+			pos = Vector3(rng.randf_range(-hx - 12, hx + 12), 0, -hz - rng.randf_range(4.5, 12.0))
+		elif i < 35:
+			pos = Vector3(-hx - rng.randf_range(5.0, 12.0), 0, rng.randf_range(-hz - 6, hz + 4))
 		else:
-			pos = Vector3(hx + rng.randf_range(1.5, 5.0), 0, lerpf(-hz, hz, (i - 20) / 6.0))
-		_place(root, BATTLE + ("pine_tall.glb" if rng.randf() < 0.7 else "pine_small.glb"), pos, rng.randf() * TAU, rng.randf_range(2.2, 3.4))
+			pos = Vector3(hx + rng.randf_range(5.0, 12.0), 0, rng.randf_range(-hz - 6, hz + 4))
+		_place(root, BATTLE + ("pine_tall.glb" if rng.randf() < 0.7 else "pine_small.glb"), pos, rng.randf() * TAU, rng.randf_range(2.0, 3.4))
+	# big rocks break out of the slopes
+	for k in 18:
+		var pos: Vector3
+		match k % 3:
+			0: pos = Vector3(rng.randf_range(-hx - 4, hx + 4), 0, -hz - rng.randf_range(2.5, 5.0))
+			1: pos = Vector3(-hx - rng.randf_range(2.5, 5.0), 0, rng.randf_range(-hz - 3, hz + 1))
+			_: pos = Vector3(hx + rng.randf_range(2.5, 5.0), 0, rng.randf_range(-hz - 3, hz + 1))
+		_place(root, BATTLE + ("cliff_rock.glb" if k % 2 else "boulder.glb"), pos, rng.randf() * TAU, rng.randf_range(2.2, 3.8))
 	# rocks, bushes, ferns, tall grass at the edges and a few inside
 	var props := ["rocks_a.glb", "rocks_b.glb", "rocks_c.glb", "bush_a.glb", "bush_b.glb", "fern_a.glb", "fern_b.glb", "grass_tall.glb", "grass_tall.glb", "grass_tall.glb"]
 	for i in 70:
@@ -430,9 +502,6 @@ static func _dress_edges(root: Node3D, arena: Vector2) -> void:
 		_place(root, PACK + "palisade_stakes.glb", Vector3(hx + 0.8, 0, lerpf(-hz + 1, hz - 3, k / 5.0)), -PI / 2, 1.4)
 	for bp in [Vector3(-6.5, 0, -hz - 0.4), Vector3(4.5, 0, -hz - 0.4), Vector3(hx - 1.5, 0, -2.0)]:
 		root.add_child(banner(bp))
-	for k in 10:
-		var bx := (-1.0 if k % 2 == 0 else 1.0) * (hx + rng.randf_range(0.5, 3.0))
-		_place(root, BATTLE + ("boulder.glb" if k % 3 else "cliff_rock.glb"), Vector3(bx, 0, rng.randf_range(-hz, hz)), rng.randf() * TAU, rng.randf_range(1.4, 2.6))
 	# a broken fence and a cairn give the place a history
 	_place(root, PACK + "fence_broken.glb", Vector3(-hx + 3, 0, hz - 1.5), 0.3, 1.4)
 	_place(root, PACK + "cairn.glb", Vector3(hx - 3, 0, -hz + 2), 0.0, 1.5)
@@ -447,14 +516,14 @@ static func _fires(root: Node3D, arena: Vector2) -> void:
 		var fire := Node3D.new()
 		fire.position = spot
 		root.add_child(fire)
-		_place(fire, BATTLE + "campfire.glb", Vector3.ZERO, i * 1.3, 1.8)
+		_place(fire, BATTLE + "campfire.glb", Vector3.ZERO, i * 1.3, 2.3)
 		for k in 8:  # ring of stones
 			var a := TAU * k / 8.0 + i
-			_place(fire, PACK + ("rocks_a.glb" if k % 2 else "rocks_c.glb"), Vector3(cos(a), 0, sin(a)) * 0.95, a, 0.55)
+			_place(fire, PACK + ("rocks_a.glb" if k % 2 else "rocks_c.glb"), Vector3(cos(a), 0, sin(a)) * 1.15, a, 0.65)
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.52, 0.18)
-		l.light_energy = 5.5
-		l.omni_range = 10.0
+		l.light_energy = 7.0
+		l.omni_range = 11.0
 		l.omni_attenuation = 1.4
 		l.light_volumetric_fog_energy = 2.5
 		l.position.y = 0.9
@@ -609,21 +678,21 @@ static func ambient_particles(arena: Vector2) -> GPUParticles3D:
 static func fire_particles() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.amount = 60
-	p.lifetime = 1.8
+	p.amount = 120
+	p.lifetime = 1.4
 	p.position.y = 0.5
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	pm.emission_sphere_radius = 0.2
+	pm.emission_sphere_radius = 0.38
 	pm.direction = Vector3(0, 1, 0)
 	pm.spread = 20
-	pm.initial_velocity_min = 0.6
-	pm.initial_velocity_max = 1.6
+	pm.initial_velocity_min = 1.0
+	pm.initial_velocity_max = 2.4
 	pm.gravity = Vector3(0, 0.4, 0)
 	pm.turbulence_enabled = true
 	pm.turbulence_noise_strength = 1.2
-	pm.scale_min = 0.3
-	pm.scale_max = 1.0
+	pm.scale_min = 0.5
+	pm.scale_max = 1.5
 	var ramp := Gradient.new()
 	ramp.set_color(0, Color(1.0, 0.85, 0.4, 1))
 	ramp.add_point(0.4, Color(1.0, 0.4, 0.1, 0.8))
@@ -632,7 +701,7 @@ static func fire_particles() -> GPUParticles3D:
 	rt.gradient = ramp
 	pm.color_ramp = rt
 	p.process_material = pm
-	p.draw_pass_1 = _soft_quad(Color(1.6, 1.0, 0.5, 1), 0.12, true)
+	p.draw_pass_1 = _soft_quad(Color(1.8, 1.05, 0.5, 1), 0.2, true)
 	return p
 
 ## Red burst on a hit.

@@ -149,7 +149,22 @@ func _spawn(u: CombatUnit, team: CombatUnit.Team, kind: String, role: TroopMembe
 	u.rotation.y = -PI / 2 if team == CombatUnit.Team.TROOP else PI / 2
 	_units.append(u)
 
+## Middle of the living units, kept inside the arena so the framing never shows the void.
+func fight_centre() -> Vector3:
+	var sum := Vector3.ZERO
+	var n := 0
+	for u in all_units():
+		if is_instance_valid(u) and u.alive:
+			sum += u.global_position
+			n += 1
+	if n == 0:
+		return BattleCamera.HOME_LOOK
+	var c := sum / n
+	return Vector3(clampf(c.x, -ARENA.x * 0.3, ARENA.x * 0.3), 0.0, clampf(c.z, -ARENA.y * 0.3, ARENA.y * 0.25))
+
 func _physics_process(delta: float) -> void:
+	if cam_rig:
+		cam_rig.track_point = fight_centre()
 	_since_ready += delta
 	var d := BattleTuning.start_delay if start_delay < 0.0 else start_delay
 	if auto_start and not started and _since_ready >= d:

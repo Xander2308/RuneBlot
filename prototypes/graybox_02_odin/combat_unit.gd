@@ -94,24 +94,35 @@ func _build_visuals() -> void:
 		add_child(_body_mesh)
 	if team == Team.ENEMY or model != null:
 		var ring := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = radius + 0.14
-		tm.outer_radius = radius + 0.2
-		var rm := StandardMaterial3D.new()
-		var rc := RING_TROOP if team == Team.TROOP else RING_ENEMY
-		rm.albedo_color = rc if model != null else C_ENEMY_RING
-		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		if model != null:
-			rm.emission_enabled = true
-			rm.emission = rc
-			rm.emission_energy_multiplier = 0.6 if role == TroopMember.Role.LEADER else 0.25
-			rm.albedo_color = rc.darkened(0.25)
-		tm.material = rm
-		ring.mesh = tm
-		ring.scale = Vector3(1, 0.1, 1)
-		ring.position.y = 0.02
-		add_child(ring)
-		_ring = ring
+			# soft painted ground ring: reads at a glance, blends into the mud (no neon torus)
+			var qm := QuadMesh.new()
+			qm.size = Vector2.ONE * (radius + 0.3) * 2.0
+			qm.orientation = PlaneMesh.FACE_Y
+			var sm := ShaderMaterial.new()
+			sm.shader = _ring_shader()
+			var rc := RING_TROOP if team == Team.TROOP else RING_ENEMY
+			sm.set_shader_parameter("tint", rc)
+			sm.set_shader_parameter("strength", 0.55 if role == TroopMember.Role.LEADER else 0.32)
+			qm.material = sm
+			ring.mesh = qm
+			ring.position.y = 0.03
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(ring)
+			_ring = ring
+		else:
+			var tm := TorusMesh.new()
+			tm.inner_radius = radius + 0.14
+			tm.outer_radius = radius + 0.2
+			var rm := StandardMaterial3D.new()
+			rm.albedo_color = C_ENEMY_RING
+			rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			tm.material = rm
+			ring.mesh = tm
+			ring.scale = Vector3(1, 0.1, 1)
+			ring.position.y = 0.02
+			add_child(ring)
+			_ring = ring
 	# hp bar (billboard quads)
 	_hp_root = Node3D.new()
 	_hp_root.position.y = height + 0.35
@@ -132,6 +143,28 @@ func _build_visuals() -> void:
 	_status.no_depth_test = true
 	add_child(_status)
 
+static var _ring_sh: Shader
+
+static func _ring_shader() -> Shader:
+	if _ring_sh == null:
+		_ring_sh = Shader.new()
+		_ring_sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled;   // lit: fades into shadow like paint on the ground
+uniform vec3 tint : source_color;
+uniform float strength = 0.35;
+void fragment() {
+	float r = length(UV - 0.5) * 2.0;
+	float ring = smoothstep(0.7, 0.82, r) * (1.0 - smoothstep(0.86, 0.97, r));
+	float inner = (1.0 - smoothstep(0.0, 0.85, r)) * 0.08;   // faint pool under the feet
+	ALBEDO = tint;
+	ROUGHNESS = 1.0;
+	EMISSION = tint * ring * 0.08;
+	ALPHA = (ring + inner) * strength;
+}
+"""
+	return _ring_sh
+
 ## Rigged model + animations (CharFactory), team-tinted. Enemies darker and reddish, leader a touch brighter.
 func _build_model() -> void:
 	var mk: String = MODEL_FOR.get(kind, "warrior")
@@ -142,11 +175,11 @@ func _build_model() -> void:
 	anim = model.get_node("Anim")
 	var tint := Color(1, 1, 1)
 	if team == Team.ENEMY:
-		tint = Color(0.62, 0.5, 0.48)
+		tint = Color(0.86, 0.78, 0.76)   # a hint of blood-red, not a filter
 	elif role == TroopMember.Role.LEADER:
 		tint = Color(1.15, 1.08, 0.95)
-	var rim := Color(1.0, 0.82, 0.5) if team == Team.TROOP else Color(1.0, 0.35, 0.25)
-	var m := LookMaterials.facet(tint, rim, 0.45 if team == Team.TROOP else 0.3, 0.5)
+	var rim := Color(1.0, 0.82, 0.5) if team == Team.TROOP else Color(0.95, 0.5, 0.35)
+	var m := LookMaterials.facet(tint, rim, 0.45 if team == Team.TROOP else 0.28, 0.5)
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		for si in (mi as MeshInstance3D).mesh.get_surface_count():
 			(mi as MeshInstance3D).set_surface_override_material(si, m)

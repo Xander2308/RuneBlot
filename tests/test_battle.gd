@@ -99,3 +99,19 @@ func test_gunst_from_kills_and_hits() -> void:
 	enemy.take_damage(9999.0, me)
 	assert_near(b.gunst.value, g0 + 2 * BattleTuning.gunst_per_hit + BattleTuning.gunst_per_kill, 0.01, "+10 per kill (+3 for the hit)")
 	b.queue_free()
+
+func test_camera_follows_the_fight_closely() -> void:
+	var scene: Battle = load("res://prototypes/graybox_02_odin/battle.tscn").instantiate()
+	scene.start_delay = 99.0
+	tree.root.add_child(scene)
+	await tree.process_frame
+	var rig := scene.cam_rig
+	assert_true(rig.camera_distance() < 13.0, "close-up framing, not a far overview (%.1f)" % rig.camera_distance())
+	scene.set_physics_process(false)   # the battle would overwrite the track point
+	rig.track_point = Vector3(6, 0, 2)
+	for i in 240:
+		await tree.process_frame
+	assert_true(rig.look_point().distance_to(Vector3(6, 0, 2)) < 1.0, "camera drifted to the action")
+	assert_true(rig.is_home(), "following counts as home framing")
+	scene.queue_free()
+	await tree.process_frame

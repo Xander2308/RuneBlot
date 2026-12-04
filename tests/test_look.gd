@@ -31,3 +31,13 @@ func test_ground_uses_real_textures() -> void:
 		assert_true(a != null and a.resource_path.begins_with("res://assets/textures/ground/"), k + " albedo is a real texture")
 		assert_true(n != null, k + " normal map set")
 		assert_true(a.get_width() <= 1024, k + " stays small for web")
+
+func test_diorama_bowl_rises_at_the_edges() -> void:
+	var arena := Vector2(32, 20)
+	assert_near(LookA.ground_height(0, 0, arena), 0.0, 0.001, "arena centre is flat")
+	assert_near(LookA.ground_height(15, 9, arena), 0.0, 0.001, "arena corner is flat (units walk there)")
+	assert_true(LookA.ground_height(0, -22, arena) > 3.0, "back wall rises high (hides the horizon)")
+	assert_true(LookA.ground_height(0, 20, arena) < LookA.ground_height(0, -20, arena), "front stays lower than the back")
+	var mesh := LookA.ground_mesh(arena + LookA.GROUND_EXTRA, arena)
+	var aabb := mesh.get_aabb()
+	assert_true(aabb.size.y > 3.0, "ground mesh carries the bowl")
