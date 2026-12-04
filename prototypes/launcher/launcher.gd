@@ -8,29 +8,66 @@ const SCENES := {
 }
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new()
-	bg.color = Color(0.81, 0.85, 0.84)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new()   # dark, warm vignette like firelight on a cave wall
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = """
+shader_type canvas_item;
+void fragment() {
+	vec2 p = UV - vec2(0.5, 0.42);
+	float r = length(p * vec2(1.6, 1.0));
+	vec3 warm = vec3(0.22, 0.11, 0.05);
+	vec3 dark = vec3(0.02, 0.015, 0.015);
+	COLOR = vec4(mix(warm, dark, smoothstep(0.0, 0.75, r)), 1.0);
+}
+"""
+	bg.material = sm
 	add_child(bg)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.add_theme_constant_override("separation", 16)
-	add_child(box)
+	box.add_theme_constant_override("separation", 18)
+	center.add_child(box)
 	var title := Label.new()
-	title.text = "Rune Blót – Grayboxes"
-	title.add_theme_font_size_override("font_size", 36)
-	title.add_theme_color_override("font_color", Color(0.15, 0.16, 0.17))
+	title.text = "RUNE BLÓT"
+	title.add_theme_font_override("font", UiArt.title_font())
+	title.add_theme_font_size_override("font_size", 84)
+	title.add_theme_color_override("font_color", UiArt.GOLD)
+	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	title.add_theme_constant_override("shadow_offset_y", 4)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
+	var sub := Label.new()
+	sub.text = "Prototypen"
+	sub.add_theme_font_override("font", UiArt.body_font())
+	sub.add_theme_font_size_override("font_size", 20)
+	sub.add_theme_color_override("font_color", Color(UiArt.BONE, 0.6))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 12)
+	box.add_child(spacer)
+	var wood := UiArt.wood_style()
+	var wood_hover := UiArt.wood_style()
+	wood_hover.modulate_color = Color(1.25, 1.12, 0.95)
 	for label in SCENES:
 		var b := Button.new()
 		b.text = label
-		b.custom_minimum_size = Vector2(360, 56)
+		b.custom_minimum_size = Vector2(420, 64)
+		b.add_theme_font_override("font", UiArt.title_font())
 		b.add_theme_font_size_override("font_size", 22)
+		b.add_theme_color_override("font_color", UiArt.BONE)
+		b.add_theme_color_override("font_hover_color", UiArt.GOLD_HOT)
+		b.add_theme_color_override("font_pressed_color", UiArt.GOLD)
+		b.add_theme_stylebox_override("normal", wood)
+		b.add_theme_stylebox_override("hover", wood_hover)
+		b.add_theme_stylebox_override("pressed", wood_hover)
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 		b.pressed.connect(func(): get_tree().change_scene_to_file(SCENES[label]))
 		box.add_child(b)
-	box.position -= box.get_combined_minimum_size() / 2.0
 
 ## Called from the grayboxes on Esc.
 static func back(tree: SceneTree) -> void:
