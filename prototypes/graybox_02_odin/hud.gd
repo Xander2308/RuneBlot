@@ -70,7 +70,7 @@ func setup(b: Battle, o: OdinMode, bowl: Bowl) -> void:
 		pc.add_child(t)
 		cards.add_child(pc)
 		pc.gui_input.connect(_on_card_input.bind(p))
-		pc.pivot_offset = Vector2(115, 58)
+		pc.pivot_offset = Vector2(115, 116)   # scale from the bottom edge: sinks toward the screen edge
 		_cards.append(pc)
 		_tablets.append(t)
 	var help := _label(UiArt.body_font(), 15, Color(0.85, 0.8, 0.7, 0.45))
@@ -175,9 +175,13 @@ func _process(delta: float) -> void:
 		t.highlight = choosing and t.usable
 		t.queue_redraw()
 		# chosen tablet rises, the others sink back
-		var target := 1.08 if t.chosen else (1.0 if (choosing or idle) else 0.94)
+		# outside Odin's moment the tablets rest small and quiet; in it they rise
+		var target := 1.08 if t.chosen else (1.0 if choosing else (0.78 if idle else 0.94))
 		_cards[p].scale = _cards[p].scale.lerp(Vector2.ONE * target, 1.0 - exp(-12.0 * delta))
-		_cards[p].modulate = Color(1, 1, 1, 1.0 if t.usable or t.chosen else 0.62)
+		var alpha := 1.0 if t.usable or t.chosen else 0.62
+		if idle:
+			alpha *= 0.8
+		_cards[p].modulate = Color(1, 1, 1, alpha)
 
 
 ## Gunst: a carved ring that fills with gold; the reserved part burns brighter. Pulses when Odin can act.

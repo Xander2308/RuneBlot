@@ -382,7 +382,7 @@ static func _debris(root: Node3D, arena: Vector2) -> void:
 	var weapons := ["round_shield_blue_white", "round_shield_red_blue", "kite_shield", "spear", "short_sword", "sword", "great_axe", "bow", "quiver"]
 	for i in 45:  # dropped weapons and shields, lying in the mud
 		var wname: String = weapons[rng.randi() % weapons.size()]
-		var w := _place(root, "res://assets/weapons/%s.glb" % wname, Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, 1.9)
+		var w := _place(root, "res://assets/weapons/%s.glb" % wname, Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, 1.45)
 		if w:
 			w.rotation.x = PI / 2 + rng.randf_range(-0.12, 0.12)
 			w.position.y = 0.05
@@ -533,8 +533,16 @@ static func _fires(root: Node3D, arena: Vector2) -> void:
 		l.position.y = 0.9
 		l.shadow_enabled = not web and i < 4   # a few fires throw real shadows
 		fire.add_child(l)
-		fire.add_child(fire_particles())
-		fire.add_child(smoke_column())
+		var fp := fire_particles()   # flames lick up out of the log cone (as tall as the target frame)
+		fp.position.y = 0.95
+		fp.amount = 220
+		fp.lifetime = 1.6
+		(fp.process_material as ParticleProcessMaterial).emission_sphere_radius = 0.5
+		(fp.process_material as ParticleProcessMaterial).scale_max = 1.35
+		fire.add_child(fp)
+		var sc := smoke_column()
+		sc.position.y += 1.2
+		fire.add_child(sc)
 		var flicker := FireFlicker.new()
 		flicker.light = l
 		fire.add_child(flicker)
