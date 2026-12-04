@@ -129,8 +129,8 @@ Erst danach: Look, Vorbereitung, Höhle, weitere Systeme.
 **Szene** *(Vorschlag)*
 - Eigene Szene, kein Laufen über die Map: ein offenes Graybox-Schlachtfeld (Diorama-Größe), feste Kamera schräg von oben, ganze Szene im Blick.
 - Links deine Truppe (dieselben 8 Figuren und Farben wie Graybox 1), rechts 7 Gegner (graue Kapseln mit rotem Ring) + **1 Berserker** (deutlich größer, dunkelrot).
-- Kampf startet nach 2 s automatisch. **R** startet die Szene neu (schnell wiederholen).
-- Ende: eine Seite ist komplett gefallen → Einblendung „Sieg“ / „Niederlage“ + „R – nochmal“.
+- Kampf startet nach 2 s automatisch. **N** startet die Szene neu (schnell wiederholen) – R bleibt für „Sammeln“ reserviert.
+- Ende: eine Seite ist komplett gefallen → Einblendung „Sieg“ / „Niederlage“ + „N – nochmal“.
 
 **Autokampf** *(Vorschlag, bewusst simpel)*
 - Figuren laufen auf den nächsten Gegner zu und greifen an; Bogenschützen und Magier bleiben auf Abstand und schießen.
