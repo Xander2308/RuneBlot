@@ -50,19 +50,66 @@ func test_world_speed_in_and_out() -> void:
 	assert_true(o.state == OdinMode.State.IDLE, "idle")
 	await _free(s)
 
-func test_drain_only_while_choosing() -> void:
-	var s: Array = await _make(60)
+func test_drain_until_the_throw() -> void:
+	var s: Array = await _make(80)
 	var b: Battle = s[0]
 	var o: OdinMode = s[2]
 	o.try_enter()
 	o.choose_power(OdinMode.ROOTS)
 	await _wait(2.0)
-	assert_near(b.gunst.value, 50.0, 0.6, "2 s choosing drains 10")
+	assert_near(b.gunst.value, 70.0, 0.6, "2 s choosing drains 10")
 	assert_true(o.choose_target(b.berserker.global_position), "target ok")
+	await _wait(1.0)
+	assert_near(b.gunst.value, 65.0, 0.6, "still drains while waiting to throw")
+	o.throw_bag()
 	var v := b.gunst.value
-	await _wait(2.0)
-	assert_near(b.gunst.value, v, 0.001, "no drain while waiting to throw")
+	await _wait(0.8)
+	assert_near(b.gunst.value, v, 0.001, "hourglass stands while the bag rolls")
 	await _free(s)
+
+func test_exact_cost_is_not_offered() -> void:
+	var s: Array = await _make(30)
+	var b: Battle = s[0]
+	var o: OdinMode = s[2]
+	o.try_enter()
+	assert_true(not o.choose_power(OdinMode.BLITZ), "exactly 30: Blitz not offered (would end at once)")
+	assert_true(o.choose_power(OdinMode.ROOTS), "roots still fine")
+	b.gunst.value = BattleTuning.min_cost()
+	await _wait(0.1)
+	await _free(s)
+	var s2: Array = await _make(BattleTuning.min_cost())
+	assert_true(not s2[2].can_enter(), "exactly min cost: cannot enter")
+	await _free(s2)
+
+func test_close_stops_the_bowl() -> void:
+	var s: Array = await _make(60)
+	var b: Battle = s[0]
+	var bowl: Bowl = s[1]
+	var o: OdinMode = s[2]
+	o.try_enter()
+	o.choose_power(OdinMode.BLITZ)
+	o.choose_target(b.berserker.global_position)
+	o.throw_bag()
+	await _wait(0.2)
+	o._close()
+	assert_true(not bowl.is_rolling(), "roll stopped on close")
+	await _free(s)
+
+func test_power_card_click() -> void:
+	var scene: Battle = load("res://prototypes/graybox_02_odin/battle.tscn").instantiate()
+	scene.start_delay = 0.0
+	tree.root.add_child(scene)
+	await tree.process_frame
+	await tree.physics_frame
+	scene.gunst.value = 60
+	scene.odin.try_enter()
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	scene.hud.card(OdinMode.ROOTS).gui_input.emit(ev)
+	assert_true(scene.odin.power == OdinMode.ROOTS, "clicking card 2 picks Wurzeln")
+	scene.queue_free()
+	await tree.process_frame
 
 func test_timeout_ends_without_effect() -> void:
 	var s: Array = await _make(22)

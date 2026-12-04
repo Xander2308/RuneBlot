@@ -87,6 +87,7 @@ func setup(b: Battle, o: OdinMode, bowl: Bowl) -> void:
 		l.add_theme_font_size_override("font_size", 20)
 		pc.add_child(l)
 		cards.add_child(pc)
+		pc.gui_input.connect(_on_card_input.bind(p))
 		_cards.append(pc)
 		_card_styles.append(st)
 	var help := Label.new()
@@ -123,6 +124,14 @@ func _all_no_focus(n: Node) -> void:
 	for c in n.get_children():
 		_all_no_focus(c)
 
+func card(p: int) -> PanelContainer:
+	return _cards[p]
+
+func _on_card_input(event: InputEvent, p: int) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		odin.handle_power_key(p)
+		get_viewport().set_input_as_handled()
+
 func show_banner(victory: bool) -> void:
 	_banner.text = ("Sieg" if victory else "Niederlage") + "\nN – nochmal"
 	_banner.visible = true
@@ -146,7 +155,7 @@ func _process(_delta: float) -> void:
 	else:
 		_step.text = STEP_TEXT.get(odin.state, "")
 	for p in 3:
-		var affordable := g.value >= Powers.cost(p)
+		var affordable := odin.affordable(p)
 		_cards[p].modulate = Color(1, 1, 1, 1.0 if affordable else 0.4)
 		_card_styles[p].border_width_left = 3 if odin.power == p and not idle else 0
 		_card_styles[p].border_width_right = _card_styles[p].border_width_left

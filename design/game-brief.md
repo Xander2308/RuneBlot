@@ -142,7 +142,7 @@ Erst danach: Look, Vorbereitung, Höhle, weitere Systeme.
 - Leiste 0–100 (oben in der Mitte). Füllt sich: **+10 pro besiegtem Gegner, +3 pro eigenem Treffer.** Startwert 50 *(Vorschlag)*.
 - **Leertaste** = Odin-Modus *(Vorschlag)*. Nur möglich, wenn die Gunst mindestens für die billigste Kraft reicht – sonst Leiste/Hinweis ausgegraut.
 - Im Modus: Welt auf **~2 %**, entsättigt, chromatische Aberration am Rand.
-- **Sanduhr:** Solange du **wählst** (Kraft + Ziel), fließt die Gunst mit **5 pro Sekunde** ab. Beim Wählen der Kraft werden ihre Kosten **reserviert** (in der Leiste markiert) – die Sanduhr kann sie nicht mehr auffressen. Läuft der Rest leer, bevor du geworfen hast → Modus endet ohne Eingriff, Reservierung verfällt zurück.
+- **Sanduhr:** Solange du **wählst** (Kraft + Ziel) **und bis du wirfst**, fließt die Gunst mit **5 pro Sekunde** ab. Beim Wählen der Kraft werden ihre Kosten **reserviert** (in der Leiste markiert) – die Sanduhr kann sie nicht mehr auffressen. Läuft der Rest leer, bevor du geworfen hast → Modus endet ohne Eingriff, Reservierung verfällt zurück.
 - Während der Beutel in der Schale rollt, **steht die Sanduhr** (der Wurf soll nie durch Pech beim Rollen scheitern). Beim Entladen werden die reservierten Kosten abgezogen.
 - Leertaste im Wähl-Schritt = Modus abbrechen (verbrauchte Sanduhr-Gunst ist weg); im Wurf-Schritt wirft die Leertaste.
 

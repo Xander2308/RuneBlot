@@ -220,6 +220,12 @@ func throw(seed: int) -> void:
 	_t = 0.0
 	_still = 0.0
 
+## Abort a roll (mode closed / restart): pieces freeze, no `settled` follows.
+func stop() -> void:
+	_rolling = false
+	_freeze(true)
+	hide_labels()
+
 func is_rolling() -> bool:
 	return _rolling
 

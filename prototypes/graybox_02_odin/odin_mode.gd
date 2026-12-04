@@ -7,6 +7,7 @@ signal released(power: int, at: Vector3)
 
 enum State { IDLE, CHOOSE_POWER, CHOOSE_TARGET, THROW, ROLL, READ }
 enum { BLITZ, ROOTS, VALKYRIE }
+const MIN_FREE := 1.0  ## Gunst that must stay free after reserving (else the hourglass ends at once)
 
 var state: State = State.IDLE
 var power := -1
@@ -26,7 +27,10 @@ func setup(b: Battle, bw: Bowl) -> void:
 	battle.ended.connect(func(_v): _close())
 
 func can_enter() -> bool:
-	return state == State.IDLE and battle.started and not battle.is_over and battle.gunst.can_enter(BattleTuning.min_cost())
+	return state == State.IDLE and battle.started and not battle.is_over and battle.gunst.can_enter(BattleTuning.min_cost() + MIN_FREE)
+
+func affordable(p: int) -> bool:
+	return battle.gunst.value >= Powers.cost(p) + MIN_FREE
 
 func try_enter() -> bool:
 	if not can_enter():
@@ -39,11 +43,10 @@ func try_enter() -> bool:
 func choose_power(p: int) -> bool:
 	if state != State.CHOOSE_POWER and state != State.CHOOSE_TARGET:
 		return false
+	if not affordable(p):
+		return false  # keeps an earlier, affordable choice
 	battle.gunst.unreserve()
-	if not battle.gunst.reserve(Powers.cost(p)):
-		power = -1
-		_set_state(State.CHOOSE_POWER)
-		return false
+	battle.gunst.reserve(Powers.cost(p))
 	power = p
 	_set_state(State.CHOOSE_TARGET)
 	return true
@@ -93,12 +96,12 @@ func _process(delta: float) -> void:
 	if battle == null:
 		return
 	match state:
-		State.CHOOSE_POWER, State.CHOOSE_TARGET:
+		State.CHOOSE_POWER, State.CHOOSE_TARGET, State.THROW:
 			if not battle.gunst.drain(BattleTuning.gunst_drain * delta) and power < 0:
 				_close()  # nothing reserved and nothing left
 			elif battle.gunst.free_part() <= 0.0001 and power >= 0:
 				_close()  # hourglass ran out before the throw
-			elif power < 0 and battle.gunst.value < BattleTuning.min_cost():
+			elif power < 0 and battle.gunst.value < BattleTuning.min_cost() + MIN_FREE:
 				_close()
 		State.READ:
 			_read_left -= delta
@@ -127,6 +130,7 @@ func _close() -> void:
 		return
 	battle.gunst.unreserve()
 	battle.world_speed = 1.0
+	bowl.stop()
 	bowl.visible = false
 	power = -1
 	_set_state(State.IDLE)
