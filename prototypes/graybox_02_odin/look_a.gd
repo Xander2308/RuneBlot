@@ -282,13 +282,13 @@ static func _corpses(root: Node3D, rng: RandomNumberGenerator, hx: float, hz: fl
 		c.scale = Vector3.ONE * 1.45
 		c.position = spots[i]
 		c.rotation.y = rng.randf() * TAU
+		(c.get_node("Anim") as AnimationPlayer).autoplay = ""  # must be cleared before entering the tree
 		root.add_child(c)
 		var m := LookMaterials.facet(Color(0.8, 0.72, 0.68), Color(1.0, 0.6, 0.4), 0.1, 0.8)
 		for mi in c.find_children("*", "MeshInstance3D", true, false):
 			for si in (mi as MeshInstance3D).mesh.get_surface_count():
 				(mi as MeshInstance3D).set_surface_override_material(si, m)
 		var ap: AnimationPlayer = c.get_node("Anim")
-		ap.autoplay = ""
 		ap.play("death")
 		ap.seek(ap.current_animation_length - 0.01, true)
 		ap.pause()
