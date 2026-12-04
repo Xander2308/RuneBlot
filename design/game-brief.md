@@ -66,10 +66,12 @@
 - Odins Höhle / Hub, Meta-Progression · later
 
 ## Behalten
-- (füllt sich nach dem ersten Testen)
+- Truppenbewegung fühlt sich gut an (Graybox 1, 04.12.2026) · Werte: `prototypes/graybox_01_movement/tuning.gd`
+- Im Stehen: feste Plätze, langsames Umschauen · R = Sammeln, auf dem kürzesten Weg zurücklaufen (kein Springen)
 
 ## Vermeiden
 - Nachwerfen / Pech wegretten – der Bonus ist das Quäntchen Glück.
+- Zappeln im Stehen, Figuren, die durcheinanderlaufen, Teleportieren beim Sammeln.
 - Odin als Dauerbetrieb.
 - Große Builds, die viele Fragen auf einmal beantworten.
 - Zusammengewürfelt wirkende Assets.
