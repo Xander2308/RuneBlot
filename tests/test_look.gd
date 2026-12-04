@@ -22,3 +22,12 @@ func test_scene_units_use_rigged_models() -> void:
 	assert_true(scene.find_children("*", "Decal", true, false).size() >= 1, "blood stays on the ground")
 	scene.queue_free()
 	await tree.process_frame
+
+func test_ground_uses_real_textures() -> void:
+	var m := LookA.ground_material(Vector2(62, 44))
+	for k in ["mud", "soil", "gravel", "grass"]:
+		var a: Texture2D = m.get_shader_parameter(k + "_albedo")
+		var n: Texture2D = m.get_shader_parameter(k + "_normal")
+		assert_true(a != null and a.resource_path.begins_with("res://assets/textures/ground/"), k + " albedo is a real texture")
+		assert_true(n != null, k + " normal map set")
+		assert_true(a.get_width() <= 1024, k + " stays small for web")

@@ -113,37 +113,90 @@ const GROUND_SHADER := """
 shader_type spatial;
 render_mode diffuse_burley;
 uniform sampler2D mask : filter_linear, repeat_disable;   // R grass, G puddles, B gravel
-uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
-uniform sampler2D detail_n : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;   // low-freq noise for breakup
+uniform sampler2D mud_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mud_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D gravel_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D gravel_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec2 ground_size = vec2(62.0, 44.0);
-uniform vec3 mud_a : source_color = vec3(0.13, 0.1, 0.075);
-uniform vec3 mud_b : source_color = vec3(0.24, 0.19, 0.13);
-uniform vec3 grass_a : source_color = vec3(0.15, 0.2, 0.08);
-uniform vec3 grass_b : source_color = vec3(0.26, 0.3, 0.12);
-uniform vec3 gravel : source_color = vec3(0.42, 0.4, 0.36);
-uniform vec3 wet : source_color = vec3(0.16, 0.15, 0.14);
+uniform float tile_m = 3.4;          // metres per texture repeat
+uniform float soften = 0.6;          // mip bias: >0 softens photo detail toward the toy look
+uniform float saturation = 0.82;
+uniform vec3 grade : source_color = vec3(1.0, 0.95, 0.88);
+uniform float brightness = 0.9;
+uniform vec3 wet : source_color = vec3(0.1, 0.095, 0.09);
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 void fragment() {
-	vec2 muv = wpos.xz / ground_size + 0.5;
-	vec3 m = texture(mask, muv).rgb;
-	float d = texture(detail, wpos.xz * 0.07).r;
-	float d2 = texture(detail, wpos.xz * 0.35).r;
-	vec3 col = mix(mud_a, mud_b, d);
-	col = mix(col, mix(grass_a, grass_b, d2), smoothstep(0.45, 0.7, m.r));
-	col = mix(col, gravel * (0.8 + d2 * 0.4), smoothstep(0.7, 0.85, m.b) * 0.5);
-	float puddle = smoothstep(0.66, 0.7, m.g);
-	float rim = smoothstep(0.58, 0.67, m.g) - puddle;   // darker wet rim around puddles
-	col *= 1.0 - rim * 0.15;  // slightly darker wet mud around the water
-	col = mix(col, wet, puddle);
+	vec2 w = wpos.xz;
+	vec3 m = texture(mask, w / ground_size + 0.5).rgb;
+	float n1 = texture(detail, w * 0.035).r;
+	float n2 = texture(detail, w * 0.13 + 7.3).r;
+	// anti-tiling: two rotated/offset samples blended by low-freq noise
+	vec2 ua = w / tile_m;
+	vec2 ub = rot(w, 0.9) / (tile_m * 1.37) + 0.37;
+	float ab = smoothstep(0.35, 0.65, n2);
+	vec3 mud = mix(texture(mud_albedo, ua, soften).rgb, texture(mud_albedo, ub, soften).rgb, ab);
+	vec3 mudn = mix(texture(mud_normal, ua, soften).rgb, texture(mud_normal, ub, soften).rgb, ab);
+	vec2 us = rot(w, 2.1) / (tile_m * 1.2) + 0.11;
+	vec3 soil = texture(soil_albedo, us, soften).rgb;
+	vec3 soiln = texture(soil_normal, us, soften).rgb;
+	float soil_w = smoothstep(0.42, 0.72, n1) * 0.7;
+	vec3 col = mix(mud, soil, soil_w);
+	vec3 nrm = mix(mudn, soiln, soil_w);
+	// gravel + leaves on trampled patches (height-blended against the mud)
+	vec2 ug = rot(w, 4.0) / (tile_m * 0.8);
+	vec3 grv = texture(gravel_albedo, ug, soften).rgb;
+	float gw = smoothstep(0.66, 0.8, m.b + (lum(grv) - 0.15) * 0.6 + (n2 - 0.5) * 0.15) * 0.9;
+	col = mix(col, grv, gw);
+	nrm = mix(nrm, texture(gravel_normal, ug, soften).rgb, gw);
+	// grass toward the edges, ragged border
+	vec2 uq = w / (tile_m * 1.1) + 0.63;
+	vec3 grs = texture(grass_albedo, uq, soften).rgb;
+	float qw = smoothstep(0.42, 0.62, m.r + (n2 - 0.5) * 0.3 + (lum(grs) - 0.12) * 0.5);
+	col = mix(col, grs, qw);
+	nrm = mix(nrm, texture(grass_normal, uq, soften).rgb, qw);
+	// colour grade toward the target frame: less saturated, warm, a touch darker
+	col = mix(vec3(lum(col)), col, saturation) * grade * brightness;
+	// wet mud: darker and glossy, puddles fill the low (dark) spots of the texture
+	float wetness = (1.0 - qw) * smoothstep(0.3, 0.75, n1 * 0.7 + m.g * 0.5);   // wet in patches, not everywhere
+	col *= 1.0 - wetness * 0.28;
+	float puddle = smoothstep(0.62, 0.7, m.g + (0.18 - lum(mud)) * 0.5) * (1.0 - qw);
+	float rim = smoothstep(0.5, 0.64, m.g) * (1.0 - puddle) * (1.0 - qw);
+	col *= 1.0 - rim * 0.2;
+	col = mix(col, wet, puddle * 0.85);
 	ALBEDO = col;
-	float wetness = (1.0 - smoothstep(0.4, 0.7, m.r)) * (0.6 + d2 * 0.4);   // mud glistens, grass stays matte
-	ROUGHNESS = mix(mix(0.9, 0.45, wetness), 0.03, puddle);
-	SPECULAR = mix(mix(0.3, 0.6, wetness), 0.9, puddle);
-	NORMAL_MAP = mix(texture(detail_n, wpos.xz * 0.12).rgb, vec3(0.5, 0.5, 1.0), puddle);
-	NORMAL_MAP_DEPTH = 0.4;
+	float cav = 1.0 - lum(mud) * 2.0;   // crevices hold water -> shinier
+	ROUGHNESS = mix(mix(0.95, 0.5 - cav * 0.12, wetness), 0.03, puddle);
+	SPECULAR = mix(mix(0.25, 0.5, wetness), 0.9, puddle);
+	NORMAL_MAP = mix(nrm, vec3(0.5, 0.5, 1.0), puddle);
+	NORMAL_MAP_DEPTH = mix(1.0, 0.6, qw);
 }
 """
+
+const GROUND_TEX := "res://assets/textures/ground/"
+
+## Ground material: real CC0 textures (mud, soil, gravel, grass) blended by the mask.
+static func ground_material(size: Vector2, mask: Image = null) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = GROUND_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	if mask == null:
+		mask = make_ground_mask(size)
+	m.set_shader_parameter("mask", ImageTexture.create_from_image(mask))
+	m.set_shader_parameter("detail", _noise_tex(0.02, 3))
+	for k in ["mud", "soil", "gravel", "grass"]:
+		m.set_shader_parameter(k + "_albedo", load(GROUND_TEX + k + "_albedo.jpg"))
+		m.set_shader_parameter(k + "_normal", load(GROUND_TEX + k + "_normal.jpg"))
+	m.set_shader_parameter("ground_size", size)
+	return m
 
 const GROUND_EXTRA := Vector2(30, 24)
 
@@ -179,16 +232,8 @@ static func _ground(root: Node3D, arena: Vector2) -> void:
 	pm.size = size
 	pm.subdivide_width = 4
 	pm.subdivide_depth = 4
-	var sh := Shader.new()
-	sh.code = GROUND_SHADER
-	var m := ShaderMaterial.new()
-	m.shader = sh
 	var mask := make_ground_mask(size)
-	m.set_shader_parameter("mask", ImageTexture.create_from_image(mask))
-	m.set_shader_parameter("detail", _noise_tex(0.02, 3))
-	m.set_shader_parameter("detail_n", _noise_tex(0.05, 9, true))
-	m.set_shader_parameter("ground_size", size)
-	pm.material = m
+	pm.material = ground_material(size, mask)
 	mi.mesh = pm
 	root.add_child(mi)
 	_plants(root, mask, size, arena)
