@@ -3,9 +3,9 @@ extends Node3D
 ## Fixed overview camera that dives toward the action for Odin's moment and drifts back out.
 ## Runs on real time (tweens), independent of the battle's slow motion.
 
-const HOME_POS := Vector3(0, 15.5, 12.5)
-const HOME_LOOK := Vector3(0, 0, 0.5)
-const CLOSE_OFFSET := Vector3(0, 9.5, 7.5)
+const HOME_POS := Vector3(0, 11.0, 13.5)
+const HOME_LOOK := Vector3(0, 0, -0.5)
+const CLOSE_OFFSET := Vector3(0, 6.5, 8.0)
 const IN_TIME := 0.6
 const HOLD_AFTER := 0.8
 const OUT_TIME := 1.8
@@ -21,8 +21,8 @@ func _ready() -> void:
 	camera.current = true
 	var attrs := CameraAttributesPractical.new()  # tilt-shift: sharp action, soft fore- and background
 	attrs.dof_blur_far_enabled = true
-	attrs.dof_blur_near_enabled = true
-	attrs.dof_blur_amount = 0.06
+	attrs.dof_blur_near_enabled = false  # near blur turned floating dust into bright bokeh discs
+	attrs.dof_blur_amount = 0.1
 	camera.attributes = attrs
 	_apply(HOME_POS, HOME_LOOK)
 
@@ -60,7 +60,7 @@ func _apply(pos: Vector3, look: Vector3) -> void:
 	var a := camera.attributes as CameraAttributesPractical
 	if a:
 		var d := pos.distance_to(look)
-		a.dof_blur_far_distance = d + 5.0
-		a.dof_blur_far_transition = 9.0
-		a.dof_blur_near_distance = maxf(d - 6.0, 0.5)
+		a.dof_blur_far_distance = d + 4.0
+		a.dof_blur_far_transition = 8.0
+		a.dof_blur_near_distance = maxf(d - 5.0, 0.5)
 		a.dof_blur_near_transition = 4.0

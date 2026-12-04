@@ -15,18 +15,18 @@ static func is_web() -> bool:
 static func make_environment(web: bool) -> Environment:
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.09, 0.1, 0.11)
+	e.background_color = Color(0.06, 0.07, 0.09)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.32, 0.35, 0.4)
-	e.ambient_light_energy = 0.62
+	e.ambient_light_color = Color(0.3, 0.36, 0.48)
+	e.ambient_light_energy = 0.8
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.tonemap_exposure = 1.25
+	e.tonemap_exposure = 1.3
 	e.glow_enabled = true
-	e.glow_intensity = 0.5
+	e.glow_intensity = 0.65
 	e.glow_bloom = 0.08
-	e.glow_hdr_threshold = 1.4
+	e.glow_hdr_threshold = 1.1
 	e.adjustment_enabled = true
-	e.adjustment_saturation = 0.92
+	e.adjustment_saturation = 1.0
 	e.adjustment_contrast = 1.12
 	e.adjustment_brightness = 1.04
 	if web:
@@ -41,14 +41,15 @@ static func make_environment(web: bool) -> Environment:
 		e.ssr_max_steps = 48
 		e.ssao_intensity = 1.6
 		e.volumetric_fog_enabled = true
-		e.volumetric_fog_density = 0.022
-		e.volumetric_fog_albedo = Color(0.55, 0.6, 0.66)
+		e.volumetric_fog_density = 0.016
+		e.volumetric_fog_albedo = Color(0.5, 0.56, 0.66)
 		e.volumetric_fog_anisotropy = 0.6
 		e.volumetric_fog_length = 70.0
 		e.volumetric_fog_ambient_inject = 0.35
 		e.fog_enabled = true
-		e.fog_light_color = Color(0.25, 0.27, 0.3)
-		e.fog_density = 0.004
+		e.fog_light_color = Color(0.26, 0.3, 0.36)
+		e.fog_density = 0.012
+		e.fog_sky_affect = 0.0
 	return e
 
 ## Builds sky light, ground, set dressing and ambient particles under `root`.
@@ -58,16 +59,16 @@ static func dress(root: Node3D, arena: Vector2) -> void:
 	we.environment = make_environment(web)
 	root.add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.84, 0.62)
-	sun.light_energy = 2.3
-	sun.light_volumetric_fog_energy = 3.0
+	sun.light_color = Color(0.95, 0.72, 0.55)   # last dusk light, low and weak
+	sun.light_energy = 0.9
+	sun.light_volumetric_fog_energy = 2.0
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 45.0
 	sun.shadow_blur = 0.6
-	sun.rotation_degrees = Vector3(-32, -62, 0)
+	sun.rotation_degrees = Vector3(-22, -70, 0)
 	root.add_child(sun)
 	var fill := DirectionalLight3D.new()  # cold rim from the other side keeps silhouettes readable
-	fill.light_color = Color(0.45, 0.55, 0.75)
+	fill.light_color = Color(0.42, 0.52, 0.72)
 	fill.light_energy = 0.6
 	fill.rotation_degrees = Vector3(-40, 120, 0)
 	root.add_child(fill)
@@ -86,7 +87,7 @@ static func ground_mist(arena: Vector2) -> FogVolume:
 	fv.size = Vector3(arena.x + 20, 1.6, arena.y + 16)
 	fv.position.y = 0.3
 	var fm := FogMaterial.new()
-	fm.density = 0.22
+	fm.density = 0.14
 	fm.albedo = Color(0.6, 0.65, 0.7)
 	fm.height_falloff = 1.2
 	fm.edge_fade = 0.4
@@ -115,10 +116,10 @@ uniform sampler2D mask : filter_linear, repeat_disable;   // R grass, G puddles,
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform sampler2D detail_n : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform vec2 ground_size = vec2(62.0, 44.0);
-uniform vec3 mud_a : source_color = vec3(0.24, 0.2, 0.14);
-uniform vec3 mud_b : source_color = vec3(0.36, 0.32, 0.22);
-uniform vec3 grass_a : source_color = vec3(0.22, 0.26, 0.12);
-uniform vec3 grass_b : source_color = vec3(0.36, 0.38, 0.17);
+uniform vec3 mud_a : source_color = vec3(0.13, 0.1, 0.075);
+uniform vec3 mud_b : source_color = vec3(0.24, 0.19, 0.13);
+uniform vec3 grass_a : source_color = vec3(0.15, 0.2, 0.08);
+uniform vec3 grass_b : source_color = vec3(0.26, 0.3, 0.12);
 uniform vec3 gravel : source_color = vec3(0.42, 0.4, 0.36);
 uniform vec3 wet : source_color = vec3(0.09, 0.09, 0.085);
 varying vec3 wpos;
@@ -131,13 +132,14 @@ void fragment() {
 	vec3 col = mix(mud_a, mud_b, d);
 	col = mix(col, mix(grass_a, grass_b, d2), smoothstep(0.45, 0.7, m.r));
 	col = mix(col, gravel * (0.8 + d2 * 0.4), smoothstep(0.62, 0.8, m.b) * 0.8);
-	float puddle = smoothstep(0.69, 0.73, m.g);
-	float rim = smoothstep(0.62, 0.7, m.g) - puddle;   // darker wet rim around puddles
+	float puddle = smoothstep(0.66, 0.7, m.g);
+	float rim = smoothstep(0.58, 0.67, m.g) - puddle;   // darker wet rim around puddles
 	col *= 1.0 - rim * 0.4;  // dark wet mud around the water
 	col = mix(col, wet, puddle);
 	ALBEDO = col;
-	ROUGHNESS = mix(mix(0.95, 0.85, m.r), 0.04, puddle);
-	SPECULAR = mix(0.3, 0.9, puddle);
+	float wetness = (1.0 - smoothstep(0.4, 0.7, m.r)) * (0.6 + d2 * 0.4);   // mud glistens, grass stays matte
+	ROUGHNESS = mix(mix(0.9, 0.38, wetness), 0.03, puddle);
+	SPECULAR = mix(mix(0.3, 0.6, wetness), 0.9, puddle);
 	NORMAL_MAP = mix(texture(detail_n, wpos.xz * 0.35).rgb, vec3(0.5, 0.5, 1.0), puddle);
 	NORMAL_MAP_DEPTH = 1.2;
 }
@@ -249,20 +251,48 @@ static func _debris(root: Node3D, arena: Vector2) -> void:
 	rng.seed = 31
 	var hx := arena.x / 2.0 - 1.0
 	var hz := arena.y / 2.0 - 1.0
-	for i in 34:  # arrows, stuck at an angle
+	for i in 55:  # arrows, stuck at an angle
 		var a := _place(root, "res://assets/weapons/arrow.glb", Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, 1.3)
 		if a:
 			a.rotation.x = deg_to_rad(rng.randf_range(115, 155))
 			a.position.y = 0.25
-	var lying := [["res://assets/weapons/round_shield_blue_white.glb", 1.4], ["res://assets/weapons/round_shield_blue_white.glb", 1.4], ["res://assets/weapons/spear.glb", 1.4], ["res://assets/weapons/short_sword.glb", 1.4], ["res://assets/weapons/great_axe.glb", 1.3], [PACK + "pot.glb", 1.2], [PACK + "jug.glb", 1.2], [PACK + "rocks_a.glb", 1.0], [PACK + "rocks_c.glb", 0.8]]
-	for i in 30:
-		var it: Array = lying[rng.randi() % lying.size()]
-		var n := _place(root, it[0], Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, it[1])
-		if n and String(it[0]).contains("weapons"):
-			n.rotation.x = PI / 2  # lying flat in the mud
-			n.position.y = 0.04
+	var weapons := ["round_shield_blue_white", "round_shield_red_blue", "kite_shield", "spear", "short_sword", "sword", "great_axe", "bow", "quiver"]
+	for i in 70:  # dropped weapons and shields, lying in the mud
+		var wname: String = weapons[rng.randi() % weapons.size()]
+		var w := _place(root, "res://assets/weapons/%s.glb" % wname, Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, 1.4)
+		if w:
+			w.rotation.x = PI / 2 + rng.randf_range(-0.12, 0.12)
+			w.position.y = 0.05
+	var bits := [[PACK + "pot.glb", 1.2], [PACK + "jug.glb", 1.2], [PACK + "rocks_a.glb", 1.0], [PACK + "rocks_c.glb", 0.8], [PACK + "logs_c.glb", 1.1]]
+	for i in 18:
+		var it: Array = bits[rng.randi() % bits.size()]
+		_place(root, it[0], Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, it[1])
+	for i in 14:  # old blood in the mud
+		blood_decal(Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), root, rng.randf_range(0.8, 2.2))
 	_place(root, PACK + "cart.glb", Vector3(-hx + 4, 0, -hz + 3), 0.6, 1.3).rotation.z = 0.25  # tipped over
 	_place(root, PACK + "barrow.glb", Vector3(hx - 5, 0, hz - 2), 2.2, 1.2)
+	_corpses(root, rng, hx, hz)
+
+## Fallen warriors from an earlier skirmish (death pose, they do not take part).
+static func _corpses(root: Node3D, rng: RandomNumberGenerator, hx: float, hz: float) -> void:
+	var kinds := ["saxon", "warrior", "spearman", "saxon", "warrior", "saxon"]
+	var spots := [Vector3(-6, 0, -4.5), Vector3(3.5, 0, -5.5), Vector3(-3, 0, 5.5), Vector3(8.5, 0, 4.5), Vector3(-11, 0, -1.5), Vector3(13, 0, -6)]
+	for i in kinds.size():
+		var c := CharFactory.make(kinds[i])
+		c.scale = Vector3.ONE * 1.45
+		c.position = spots[i]
+		c.rotation.y = rng.randf() * TAU
+		root.add_child(c)
+		var m := LookMaterials.facet(Color(0.8, 0.72, 0.68), Color(1.0, 0.6, 0.4), 0.1, 0.8)
+		for mi in c.find_children("*", "MeshInstance3D", true, false):
+			for si in (mi as MeshInstance3D).mesh.get_surface_count():
+				(mi as MeshInstance3D).set_surface_override_material(si, m)
+		var ap: AnimationPlayer = c.get_node("Anim")
+		ap.autoplay = ""
+		ap.play("death")
+		ap.seek(ap.current_animation_length - 0.01, true)
+		ap.pause()
+		blood_decal(spots[i], root, 1.8)
 
 static func _place(root: Node3D, path: String, pos: Vector3, rot: float, scale: float) -> Node3D:
 	if not ResourceLoader.exists(path):
@@ -328,29 +358,132 @@ static func _dress_edges(root: Node3D, arena: Vector2) -> void:
 		else:
 			pos = Vector3(rng.randf_range(-hx + 2, hx - 2), 0, rng.randf_range(-hz + 1.5, -hz + 4) if rng.randf() < 0.5 else rng.randf_range(hz - 4, hz - 1.5))
 		_place(root, PACK + props[rng.randi() % props.size()], pos, rng.randf() * TAU, rng.randf_range(1.0, 1.8))
+	# palisade behind the fires, banners, big low-poly boulders
+	var x := -hx - 1.0
+	while x < hx + 1.0:
+		_place(root, PACK + "palisade_wall.glb", Vector3(x, 0, -hz - 1.2 - rng.randf() * 0.4), rng.randf_range(-0.06, 0.06), 1.5)
+		x += 2.6
+	for k in 6:
+		_place(root, PACK + "palisade_stakes.glb", Vector3(-hx - 0.8, 0, lerpf(-hz + 1, hz - 3, k / 5.0)), PI / 2, 1.4)
+		_place(root, PACK + "palisade_stakes.glb", Vector3(hx + 0.8, 0, lerpf(-hz + 1, hz - 3, k / 5.0)), -PI / 2, 1.4)
+	for bp in [Vector3(-6.5, 0, -hz - 0.4), Vector3(4.5, 0, -hz - 0.4), Vector3(hx - 1.5, 0, -2.0)]:
+		root.add_child(banner(bp))
+	for k in 10:
+		var bx := (-1.0 if k % 2 == 0 else 1.0) * (hx + rng.randf_range(0.5, 3.0))
+		_place(root, BATTLE + ("boulder.glb" if k % 3 else "cliff_rock.glb"), Vector3(bx, 0, rng.randf_range(-hz, hz)), rng.randf() * TAU, rng.randf_range(1.4, 2.6))
 	# a broken fence and a cairn give the place a history
 	_place(root, PACK + "fence_broken.glb", Vector3(-hx + 3, 0, hz - 1.5), 0.3, 1.4)
 	_place(root, PACK + "cairn.glb", Vector3(hx - 3, 0, -hz + 2), 0.0, 1.5)
 	_place(root, PACK + "grave.glb", Vector3(-2, 0, -hz + 1.5), 0.2, 1.3)
 
+const FIRE_SPOTS := [Vector3(-10, 0, -6.5), Vector3(-2.5, 0, -7.5), Vector3(6, 0, -6.8), Vector3(12.5, 0, -3.5), Vector3(-13, 0, 4.5), Vector3(11.5, 0, 6.5), Vector3(1.5, 0, 8.3)]
+
 static func _fires(root: Node3D, arena: Vector2) -> void:
-	for spot in [Vector3(-arena.x / 2 + 2.5, 0, -arena.y / 2 + 2.5), Vector3(arena.x / 2 - 3, 0, arena.y / 2 - 2.5), Vector3(1.5, 0, arena.y / 2 - 1.2)]:
+	var web := is_web()
+	var i := 0
+	for spot in FIRE_SPOTS:
 		var fire := Node3D.new()
 		fire.position = spot
 		root.add_child(fire)
-		_place(fire, PACK + "brazier.glb", Vector3.ZERO, 0.0, 1.3)
+		_place(fire, BATTLE + "campfire.glb", Vector3.ZERO, i * 1.3, 1.4)
 		var l := OmniLight3D.new()
-		l.light_color = Color(1.0, 0.55, 0.2)
-		l.light_energy = 3.0
-		l.omni_range = 7.0
-		l.light_volumetric_fog_energy = 2.0
-		l.position.y = 1.4
-		l.shadow_enabled = false
+		l.light_color = Color(1.0, 0.52, 0.18)
+		l.light_energy = 4.0
+		l.omni_range = 9.0
+		l.omni_attenuation = 1.4
+		l.light_volumetric_fog_energy = 2.5
+		l.position.y = 0.9
+		l.shadow_enabled = not web and i < 4   # a few fires throw real shadows
 		fire.add_child(l)
 		fire.add_child(fire_particles())
+		fire.add_child(smoke_column())
 		var flicker := FireFlicker.new()
 		flicker.light = l
 		fire.add_child(flicker)
+		i += 1
+
+## A slow, rising column of smoke.
+static func smoke_column() -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 26
+	p.lifetime = 7.0
+	p.preprocess = 7.0
+	p.position.y = 1.0
+	p.visibility_aabb = AABB(Vector3(-4, -1, -4), Vector3(8, 14, 8))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.3
+	pm.direction = Vector3(0.15, 1, 0)
+	pm.spread = 12
+	pm.initial_velocity_min = 0.5
+	pm.initial_velocity_max = 0.9
+	pm.gravity = Vector3(0.12, 0.1, 0)
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.4
+	pm.scale_min = 1.0
+	pm.scale_max = 1.6
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 0.3))
+	sc.add_point(Vector2(1, 2.6))
+	var sct := CurveTexture.new()
+	sct.curve = sc
+	pm.scale_curve = sct
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.5, 0.45, 0.42, 0.0))
+	ramp.add_point(0.12, Color(0.6, 0.55, 0.5, 0.35))
+	ramp.set_color(ramp.get_point_count() - 1, Color(0.3, 0.32, 0.35, 0.0))
+	var rt := GradientTexture1D.new()
+	rt.gradient = ramp
+	pm.color_ramp = rt
+	p.process_material = pm
+	p.draw_pass_1 = _soft_quad(Color(0.36, 0.34, 0.33, 1), 1.4, false)
+	return p
+
+## Red war banner on a pole, cloth moving in the wind.
+static func banner(pos: Vector3) -> Node3D:
+	var b := Node3D.new()
+	b.position = pos
+	var pole := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.04
+	cm.bottom_radius = 0.05
+	cm.height = 3.6
+	cm.radial_segments = 6
+	cm.material = prop_material_hq()
+	pole.mesh = cm
+	pole.position.y = 1.8
+	b.add_child(pole)
+	var cloth := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(0.75, 1.5)
+	pm.subdivide_width = 4
+	pm.subdivide_depth = 8
+	pm.orientation = PlaneMesh.FACE_Z
+	var sh := Shader.new()
+	sh.code = BANNER_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	pm.material = m
+	cloth.mesh = pm
+	cloth.position = Vector3(0.42, 2.7, 0)
+	b.add_child(cloth)
+	return b
+
+const BANNER_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley;
+void vertex() {
+	float f = (VERTEX.x + 0.375) / 0.75;   // 0 at the pole, 1 at the free edge
+	VERTEX.z += sin(TIME * 2.2 + VERTEX.x * 4.0 + VERTEX.y * 2.0) * 0.09 * f;
+	VERTEX.x -= f * f * 0.05;
+}
+void fragment() {
+	float tatter = step(0.82, UV.y) * step(0.5, fract(UV.x * 3.0));
+	if (tatter > 0.5) { discard; }
+	ALBEDO = vec3(0.22, 0.03, 0.025) * (0.85 + 0.15 * sin(UV.y * 40.0));
+	ROUGHNESS = 0.95;
+}
+"""
 
 static func _soft_quad(color: Color, size: float, additive: bool) -> QuadMesh:
 	var q := QuadMesh.new()
@@ -383,7 +516,7 @@ static func ambient_particles(arena: Vector2) -> GPUParticles3D:
 	p.visibility_aabb = AABB(Vector3(-arena.x, -1, -arena.y), Vector3(arena.x * 2, 8, arena.y * 2))
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(arena.x / 2, 2.5, arena.y / 2)
+	pm.emission_box_extents = Vector3(arena.x / 2, 1.5, arena.y / 2)
 	pm.gravity = Vector3(0, 0.02, 0)
 	pm.direction = Vector3(1, 0.2, 0.3)
 	pm.spread = 60
@@ -402,15 +535,15 @@ static func ambient_particles(arena: Vector2) -> GPUParticles3D:
 	rt.gradient = ramp
 	pm.color_ramp = rt
 	p.process_material = pm
-	p.draw_pass_1 = _soft_quad(Color(0.9, 0.85, 0.75, 0.35), 0.07, true)
-	p.position.y = 2.5
+	p.draw_pass_1 = _soft_quad(Color(0.9, 0.8, 0.65, 0.22), 0.06, true)
+	p.position.y = 1.6
 	return p
 
 static func fire_particles() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = 40
-	p.lifetime = 1.6
-	p.position.y = 1.2
+	p.amount = 60
+	p.lifetime = 1.8
+	p.position.y = 0.5
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
 	pm.emission_sphere_radius = 0.2
