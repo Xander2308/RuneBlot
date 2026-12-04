@@ -16,8 +16,8 @@ void fragment() {
 	c.g = texture(screen_tex, uv).g;
 	c.b = texture(screen_tex, uv - d * ca).b;
 	float g = dot(c, vec3(0.299, 0.587, 0.114));
-	c = mix(c, vec3(g) * vec3(0.88, 0.95, 1.08), amount * 0.8);
-	c *= 1.0 - amount * 0.5 * smoothstep(0.3, 0.85, r);
+	c = mix(c, vec3(g) * vec3(0.88, 0.95, 1.08), amount * 0.45);
+	c *= 1.0 - amount * 0.35 * smoothstep(0.3, 0.85, r);
 	COLOR = vec4(c, 1.0);
 }
 """

@@ -62,6 +62,7 @@ func _build_ui() -> void:
 	hud = BattleHud.new()
 	add_child(hud)
 	hud.setup(self, odin, bowl)
+	hud.visible = false  # look test: bowl + UI hidden until they get their own look (U shows them)
 	odin.setup(self, bowl)
 	odin.state_changed.connect(func(st): fx.set_active(st != OdinMode.State.IDLE))
 	odin.state_changed.connect(func(st): if st == OdinMode.State.IDLE: cam_rig.back_home())
@@ -86,6 +87,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("restart"):
 		full_restart()
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_U:
+		hud.visible = not hud.visible
 	elif event.is_action_pressed("back"):
 		get_tree().change_scene_to_file("res://prototypes/launcher/launcher.tscn")
 	elif event.is_action_pressed("odin"):

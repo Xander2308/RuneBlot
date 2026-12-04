@@ -6,8 +6,8 @@ extends RefCounted
 
 const PACK := "res://assets/models/pack/"
 const BATTLE := "res://assets/models/battle/"
-const C_MUD_A := Color(0.19, 0.16, 0.12)
-const C_MUD_B := Color(0.28, 0.25, 0.17)
+const C_MUD_A := Color(0.24, 0.2, 0.14)
+const C_MUD_B := Color(0.36, 0.33, 0.22)
 
 static func is_web() -> bool:
 	return OS.has_feature("web") or RenderingServer.get_current_rendering_method() == "gl_compatibility"
@@ -15,20 +15,20 @@ static func is_web() -> bool:
 static func make_environment(web: bool) -> Environment:
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.045, 0.05, 0.055)
+	e.background_color = Color(0.09, 0.1, 0.11)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.32, 0.35, 0.4)
-	e.ambient_light_energy = 0.38
+	e.ambient_light_energy = 0.62
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.tonemap_exposure = 1.05
+	e.tonemap_exposure = 1.25
 	e.glow_enabled = true
 	e.glow_intensity = 0.7
 	e.glow_bloom = 0.08
 	e.glow_hdr_threshold = 1.0
 	e.adjustment_enabled = true
-	e.adjustment_saturation = 0.72
+	e.adjustment_saturation = 0.92
 	e.adjustment_contrast = 1.12
-	e.adjustment_brightness = 0.97
+	e.adjustment_brightness = 1.04
 	if web:
 		e.fog_enabled = true
 		e.fog_light_color = Color(0.42, 0.45, 0.48)
@@ -136,7 +136,7 @@ static func _ground(root: Node3D, arena: Vector2) -> void:
 		cm.height = 0.01
 		cm.radial_segments = 12
 		var pmat := StandardMaterial3D.new()
-		pmat.albedo_color = Color(0.13, 0.12, 0.1, 0.85)
+		pmat.albedo_color = Color(0.16, 0.15, 0.12, 0.55)
 		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		pmat.roughness = 0.08
 		pmat.metallic_specular = 0.9
@@ -168,7 +168,7 @@ static func prop_material() -> StandardMaterial3D:
 		_prop_mat = StandardMaterial3D.new()
 		_prop_mat.vertex_color_use_as_albedo = true
 		_prop_mat.vertex_color_is_srgb = true
-		_prop_mat.albedo_color = Color(0.72, 0.7, 0.66)
+		_prop_mat.albedo_color = Color(0.85, 0.83, 0.78)
 		_prop_mat.roughness = 0.92
 		_prop_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return _prop_mat
