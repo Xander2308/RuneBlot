@@ -40,3 +40,14 @@ func test_camera_follows_and_zoom_clamped() -> void:
 	assert_near(cam.zoom, Tuning.zoom_min, 0.001, "zoom clamped to min")
 	cam.queue_free()
 	target.queue_free()
+
+func test_wheel_does_not_change_sliders() -> void:
+	var p := TuningPanel.new()
+	tree.root.add_child(p)
+	await tree.process_frame
+	for key in Tuning.RANGES:
+		assert_true(not p.slider_for(key).scrollable, "%s slider ignores mouse wheel" % key)
+	p.queue_free()
+
+func test_web_physics_rate() -> void:
+	assert_true(int(ProjectSettings.get_setting("physics/common/physics_ticks_per_second.web", 0)) == 60, "web export runs physics at 60 Hz")

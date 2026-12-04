@@ -123,3 +123,32 @@ func test_reverse_and_stop() -> void:
 			assert_true(sp < 0.3, "mode %d: %s settled when idle (speed %.2f)" % [mode, m.role, sp])
 		lvl.queue_free()
 		await tree.physics_frame
+
+func test_bridge_pocket_not_stuck() -> void:
+	# review repro: start right at the bridge so rear slots sit beside the rails
+	var lvl := _make_level()
+	var troop := Troop.new()
+	lvl.add_child(troop)
+	troop.spawn(Vector3(6.5, 0, 0), 1)
+	troop.mode = Troop.Mode.FORMATION
+	await tree.physics_frame
+	var path := [Vector2(16, 0), Vector2(24, 0), Vector2(24, 14)]
+	var wp := 0
+	var rays := 0
+	var ticks := 0
+	for tick in 120 * 25:
+		var lp := _p2(troop.leader)
+		if wp < path.size() and lp.distance_to(path[wp]) < 1.5:
+			wp += 1
+		troop.leader.set_script_input((path[wp] - lp).normalized() if wp < path.size() else Vector2.ZERO)
+		troop.ray_count = 0
+		await tree.physics_frame
+		rays += troop.ray_count
+		ticks += 1
+	assert_true(wp >= path.size(), "leader reached curve end")
+	var lp := _p2(troop.leader)
+	for m in troop.members():
+		assert_true(_p2(m).distance_to(lp) <= 10.0, "%s rejoined (%.1f m away, at %s)" % [m.role, _p2(m).distance_to(lp), _p2(m)])
+	assert_true(float(rays) / ticks < 120.0, "line-of-sight rays per tick stay small (avg %.0f)" % (float(rays) / ticks))
+	lvl.queue_free()
+	await tree.physics_frame

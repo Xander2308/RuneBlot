@@ -41,8 +41,9 @@ func build() -> void:
 	_box(Vector3(10, 1, -(1.5 + rl / 2.0)), Vector3(6, 2, rl), C_WATER, true, false)
 	_box(Vector3(10, 1, 1.5 + rl / 2.0), Vector3(6, 2, rl), C_WATER, true, false)
 	_box(Vector3(10, 0.03, 0), Vector3(10, 0.04, 3), C_BRIDGE, false, true)
-	_box(Vector3(10, 0.3, -1.6), Vector3(10, 0.6, 0.2), C_BRIDGE, true, true)
-	_box(Vector3(10, 0.3, 1.6), Vector3(10, 0.6, 0.2), C_BRIDGE, true, true)
+	# rails only over the water (x 7..13): no dead-end pockets beside the rail ends
+	_box(Vector3(10, 0.3, -1.6), Vector3(6, 0.6, 0.2), C_BRIDGE, true, true)
+	_box(Vector3(10, 0.3, 1.6), Vector3(6, 0.6, 0.2), C_BRIDGE, true, true)
 	# curve corridor: east from x 15 to 26 (z -2..2), then north (x 22..26) to z 18
 	_box(Vector3(20.5, 1, -2.25), Vector3(11, 2, 0.5), C_OBST, true, true)  # south
 	_box(Vector3(26.25, 1, 8), Vector3(0.5, 2, 21), C_OBST, true, true)    # east

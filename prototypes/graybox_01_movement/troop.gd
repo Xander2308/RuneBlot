@@ -21,7 +21,9 @@ var _members: Array[TroopMember] = []
 var _net_v: Array[Vector2] = []
 var _stuck: Array[float] = []
 var _prev_pos: Array[Vector2] = []
-var dbg_target := {}  ## seconds a follower has been blocked from its slot  ## internal elastic-net velocity state per follower
+var _cache_target: Array[Vector2] = []
+var _cache_age: Array[int] = []
+var ray_count := 0  ## line-of-sight rays cast (for tests / profiling)
 var _trail: Array[Vector2] = []  ## leader breadcrumbs, newest last
 var _last_mode := -1
 var _still_time := 0.0
@@ -55,24 +57,48 @@ func spawn(at: Vector3, seed: int) -> void:
 		m.global_position = Vector3(w.x, 0, w.y)
 		_members.append(m)
 		_stuck.append(0.0)
+		_cache_target.append(Vector2.ZERO)
+		_cache_age.append(TRAIL_RESCAN_TICKS)
 
 const TRAIL_MAX := 80
-const IDLE_DAMPING_MUL := 6.0
+const TRAIL_SCAN := 24  ## crumbs checked for line of sight
+const TRAIL_RESCAN_TICKS := 6
+const IDLE_DAMPING_MUL := 10.0
 const RAY_H := 0.3  ## below bridge rail height (0.6)
 const LEADER_AVOID_RADIUS := 1.3
 
 func _visible(a: Vector2, b: Vector2) -> bool:
+	ray_count += 1
 	var q := PhysicsRayQueryParameters3D.create(Vector3(a.x, RAY_H, a.y), Vector3(b.x, RAY_H, b.y), 1)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
-## Newest breadcrumb that is in line of sight (falls back to the oldest).
+## The goal if it is in reach, otherwise a cached breadcrumb target (re-scanned every few ticks).
+func _reachable(i: int, from: Vector2, goal: Vector2, lp: Vector2) -> Vector2:
+	if _stuck[i] <= 0.4 and _visible_wide(from, goal):
+		_cache_age[i] = TRAIL_RESCAN_TICKS
+		return goal
+	_cache_age[i] += 1
+	if _cache_age[i] >= TRAIL_RESCAN_TICKS:
+		_cache_age[i] = 0
+		_cache_target[i] = _trail_target(from, lp)
+	return _cache_target[i]
+
+## Newest of the last TRAIL_SCAN breadcrumbs in line of sight; else the nearest crumb by distance.
 func _trail_target(from: Vector2, lp: Vector2) -> Vector2:
 	if _visible_wide(from, lp):
 		return lp
-	for k in range(_trail.size() - 1, -1, -1):
+	var lo := maxi(0, _trail.size() - TRAIL_SCAN)
+	for k in range(_trail.size() - 1, lo - 1, -1):
 		if _visible_wide(from, _trail[k]):
 			return _trail[k]
-	return _trail[0] if not _trail.is_empty() else lp
+	var best := lp
+	var best_d := INF
+	for c in _trail:
+		var d := from.distance_squared_to(c)
+		if d < best_d:
+			best_d = d
+			best = c
+	return best
 
 ## Inside the avoid radius: remove the part of desired that points at the leader, then push out.
 func _leader_avoid(p: Vector2, lp: Vector2, desired: Vector2, cap: float) -> Vector2:
@@ -154,8 +180,7 @@ func _physics_process(delta: float) -> void:
 		var slot := FollowModes.to_world(offs[i], lp, heading)
 		var moved := pos[i].distance_to(_prev_pos[i]) / delta if _prev_pos.size() == n else 99.0
 		_stuck[i] = _stuck[i] + delta if (moved < 0.4 and pos[i].distance_to(slot) > 1.5) else 0.0
-		if _stuck[i] > 0.4 or not _visible_wide(pos[i], slot):
-			slot = _trail_target(pos[i], lp)
+		slot = _reachable(i, pos[i], slot, lp)
 		var desired := Vector2.ZERO
 		match mode:
 			Mode.FORMATION:
@@ -170,9 +195,7 @@ func _physics_process(delta: float) -> void:
 				_net_v[i] = FollowModes.net_velocity(i, pos_l, net_vel, slot, nb, t, delta, lv)
 				desired = _net_v[i]
 			Mode.SWARM:
-				var seek := behind
-				if _stuck[i] > 0.4 or not _visible_wide(pos[i], behind):
-					seek = _trail_target(pos[i], lp)
+				var seek := _reachable(i, pos[i], behind, lp)
 				desired = FollowModes.swarm_velocity(i, pos_l, vel_l, seek, t) * m.speed_mul
 		if mode != Mode.SWARM:
 			desired += FollowModes.separation(i, pos_l, Tuning.separation_radius) * cap

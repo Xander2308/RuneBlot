@@ -74,6 +74,7 @@ func _ready() -> void:
 		s.value = Tuning.get_value(key)
 		s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		s.focus_mode = Control.FOCUS_NONE
+		s.scrollable = false  # mouse wheel zooms the camera, never changes a value
 		var v := Label.new()
 		v.custom_minimum_size.x = 44
 		v.focus_mode = Control.FOCUS_NONE
