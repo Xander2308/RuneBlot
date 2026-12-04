@@ -682,7 +682,7 @@ static func ambient_particles(arena: Vector2) -> GPUParticles3D:
 static func fire_particles() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.amount = 120
+	p.amount = 160
 	p.lifetime = 1.4
 	p.position.y = 0.5
 	var pm := ParticleProcessMaterial.new()
@@ -694,9 +694,10 @@ static func fire_particles() -> GPUParticles3D:
 	pm.initial_velocity_max = 2.4
 	pm.gravity = Vector3(0, 0.4, 0)
 	pm.turbulence_enabled = true
-	pm.turbulence_noise_strength = 1.2
-	pm.scale_min = 0.5
-	pm.scale_max = 1.5
+	pm.turbulence_noise_strength = 1.6
+	pm.scale_curve = _shrink_curve()   # tongues taper as they rise instead of floating balls
+	pm.scale_min = 0.35
+	pm.scale_max = 1.0
 	var ramp := Gradient.new()
 	ramp.set_color(0, Color(1.0, 0.85, 0.4, 1))
 	ramp.add_point(0.4, Color(1.0, 0.4, 0.1, 0.8))
@@ -705,8 +706,17 @@ static func fire_particles() -> GPUParticles3D:
 	rt.gradient = ramp
 	pm.color_ramp = rt
 	p.process_material = pm
-	p.draw_pass_1 = _soft_quad(Color(1.8, 1.05, 0.5, 1), 0.2, true)
+	p.draw_pass_1 = _soft_quad(Color(1.8, 1.05, 0.5, 1), 0.15, true)
 	return p
+
+static func _shrink_curve() -> CurveTexture:
+	var c := Curve.new()
+	c.add_point(Vector2(0, 0.6))
+	c.add_point(Vector2(0.25, 1.0))
+	c.add_point(Vector2(1, 0.0))
+	var t := CurveTexture.new()
+	t.curve = c
+	return t
 
 ## Red burst on a hit.
 static func blood_burst(at: Vector3, parent: Node) -> void:

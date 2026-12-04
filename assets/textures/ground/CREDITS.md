@@ -12,3 +12,4 @@ Auf 1K verkleinert, Normal-Maps (OpenGL) als JPG.
 # Modelle (Meshy, eigener Account)
 - assets/models/odin/bowl, coin, bone_long – Odins Schale und Wurfteile
 - assets/models/battle/bonfire_big, axe – Lagerfeuer, Bartaxt
+- assets/models/hoehle/throne, raven – Hlidskjalf und Raben (Odins Höhle)

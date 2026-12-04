@@ -4,6 +4,7 @@ extends Control
 const SCENES := {
 	"Graybox 1 – Bewegung": "res://prototypes/graybox_01_movement/graybox.tscn",
 	"Graybox 2 – Odin": "res://prototypes/graybox_02_odin/battle.tscn",
+	"Odins Höhle – Stimmung": "res://prototypes/odins_hoehle/cave.tscn",
 }
 
 func _ready() -> void:
