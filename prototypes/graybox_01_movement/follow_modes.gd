@@ -59,14 +59,15 @@ static func nearest(i: int, positions: Array[Vector2], k: int) -> Array[int]:
 	return idx.slice(0, mini(k, idx.size()))
 
 ## Elastic net: springs to neighbours + anchor spring, damped, integrated over delta.
-static func net_velocity(i: int, positions: Array[Vector2], velocities: Array[Vector2], anchor: Vector2, neighbors: Array[int], t: Dictionary, delta: float) -> Vector2:
+## Damping acts on velocity relative to frame_vel (the leader's), so the net travels with the troop.
+static func net_velocity(i: int, positions: Array[Vector2], velocities: Array[Vector2], anchor: Vector2, neighbors: Array[int], t: Dictionary, delta: float, frame_vel := Vector2.ZERO) -> Vector2:
 	var p := positions[i]
 	var v := velocities[i]
 	var f := Vector2.ZERO
 	for j in neighbors:
 		f += spring(p, positions[j], t["spacing"], t["net_stiffness"])
 	f += spring(p, anchor, 0.0, t["net_anchor"])
-	f -= v * float(t["net_damping"])
+	f -= (v - frame_vel) * float(t["net_damping"])
 	return clamp_vec(v + f * delta, _cap(t))
 
 ## Boids: cohesion, separation, alignment, seek.
