@@ -62,7 +62,7 @@ func _build_ui() -> void:
 	hud = BattleHud.new()
 	add_child(hud)
 	hud.setup(self, odin, bowl)
-	hud.visible = false  # look test: bowl + UI hidden until they get their own look (U shows them)
+	hud.visible = true  # carved HUD (U hides it for clean look shots)
 	odin.setup(self, bowl)
 	odin.state_changed.connect(func(st): fx.set_active(st != OdinMode.State.IDLE))
 	odin.state_changed.connect(func(st): if st == OdinMode.State.IDLE: cam_rig.back_home())

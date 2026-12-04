@@ -11,9 +11,14 @@ func _go() -> void:
 		await physics_frame
 	b.hud.visible = true
 	b.gunst.value = 80
+	root.get_texture().get_image().save_png("res://build/shots/hud_fight.png")
 	b.odin.try_enter()
+	b.odin._left = 999.0   # software rendering is slow; keep the window open for the shot
 	for i in 90:
 		await process_frame
+	b.odin._left = 5.0
+	await process_frame
+	await process_frame
 	root.get_texture().get_image().save_png("res://build/shots/odin_choose.png")
 	print("state ", b.odin.state, " bowl vis ", b.bowl.visible, " rect ", b.bowl.get_global_rect())
 	b.bowl.viewport.get_texture().get_image().save_png("res://build/shots/bowl_rest.png")
