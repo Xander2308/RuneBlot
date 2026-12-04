@@ -103,49 +103,166 @@ static func _noise_tex(freq: float, seed: int, as_normal := false) -> NoiseTextu
 		t.bump_strength = 6.0
 	return t
 
+const GROUND_SHADER := """
+shader_type spatial;
+render_mode diffuse_burley;
+uniform sampler2D mask : filter_linear, repeat_disable;   // R grass, G puddles, B gravel
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_n : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform vec2 ground_size = vec2(62.0, 44.0);
+uniform vec3 mud_a : source_color = vec3(0.24, 0.2, 0.14);
+uniform vec3 mud_b : source_color = vec3(0.36, 0.32, 0.22);
+uniform vec3 grass_a : source_color = vec3(0.22, 0.26, 0.12);
+uniform vec3 grass_b : source_color = vec3(0.36, 0.38, 0.17);
+uniform vec3 gravel : source_color = vec3(0.42, 0.4, 0.36);
+uniform vec3 wet : source_color = vec3(0.13, 0.13, 0.12);
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 muv = wpos.xz / ground_size + 0.5;
+	vec3 m = texture(mask, muv).rgb;
+	float d = texture(detail, wpos.xz * 0.18).r;
+	float d2 = texture(detail, wpos.xz * 0.9).r;
+	vec3 col = mix(mud_a, mud_b, d);
+	col = mix(col, mix(grass_a, grass_b, d2), smoothstep(0.45, 0.7, m.r));
+	col = mix(col, gravel * (0.8 + d2 * 0.4), smoothstep(0.62, 0.8, m.b) * 0.8);
+	float puddle = smoothstep(0.76, 0.8, m.g);
+	float rim = smoothstep(0.71, 0.77, m.g) - puddle;   // darker wet rim around puddles
+	col *= 1.0 - rim * 0.25;
+	col = mix(col, wet, puddle);
+	ALBEDO = col;
+	ROUGHNESS = mix(mix(0.95, 0.85, m.r), 0.04, puddle);
+	SPECULAR = mix(0.3, 0.9, puddle);
+	NORMAL_MAP = mix(texture(detail_n, wpos.xz * 0.35).rgb, vec3(0.5, 0.5, 1.0), puddle);
+	NORMAL_MAP_DEPTH = 1.2;
+}
+"""
+
+const GROUND_EXTRA := Vector2(30, 24)
+
+## Mask image covering the ground plane: R grass, G puddles, B gravel. Also used on the CPU
+## to place grass tufts exactly where the ground is green.
+static func make_ground_mask(size: Vector2) -> Image:
+	var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+	var ng := FastNoiseLite.new()
+	ng.seed = 11
+	ng.frequency = 0.09
+	ng.fractal_octaves = 3
+	var np := FastNoiseLite.new()
+	np.seed = 23
+	np.frequency = 0.16
+	var nb := FastNoiseLite.new()
+	nb.seed = 37
+	nb.frequency = 0.22
+	for y in 256:
+		for x in 256:
+			var w := Vector2((x / 255.0 - 0.5) * size.x, (y / 255.0 - 0.5) * size.y)
+			# more grass toward the edges, trampled mud in the middle of the field
+			var edge := clampf((absf(w.x) / (size.x * 0.5) + absf(w.y) / (size.y * 0.5)) * 0.6, 0.0, 1.0)
+			var g := clampf(ng.get_noise_2dv(w) * 0.5 + 0.35 + edge * 0.35, 0.0, 1.0)
+			var p := clampf(np.get_noise_2dv(w) * 0.5 + 0.5, 0.0, 1.0)
+			var b := clampf(nb.get_noise_2dv(w) * 0.5 + 0.45, 0.0, 1.0)
+			img.set_pixel(x, y, Color(g, p, b))
+	return img
+
 static func _ground(root: Node3D, arena: Vector2) -> void:
+	var size := arena + GROUND_EXTRA
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = arena + Vector2(30, 24)
-	var m := StandardMaterial3D.new()
-	var grad := Gradient.new()
-	grad.set_color(0, C_MUD_A)
-	grad.set_color(1, C_MUD_B)
-	var albedo := _noise_tex(0.012, 3)
-	albedo.color_ramp = grad
-	m.albedo_texture = albedo
-	m.normal_enabled = true
-	m.normal_texture = _noise_tex(0.05, 9, true)
-	m.normal_scale = 0.8
-	m.roughness_texture = _noise_tex(0.03, 5)
-	m.roughness = 1.0
-	m.uv1_scale = Vector3(6, 6, 6)
+	pm.size = size
+	pm.subdivide_width = 4
+	pm.subdivide_depth = 4
+	var sh := Shader.new()
+	sh.code = GROUND_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	var mask := make_ground_mask(size)
+	m.set_shader_parameter("mask", ImageTexture.create_from_image(mask))
+	m.set_shader_parameter("detail", _noise_tex(0.02, 3))
+	m.set_shader_parameter("detail_n", _noise_tex(0.05, 9, true))
+	m.set_shader_parameter("ground_size", size)
 	pm.material = m
 	mi.mesh = pm
 	root.add_child(mi)
-	# a few wet puddles: dark and glossy
+	root.add_child(_grass(mask, size))
+	_debris(root, arena)
+
+## Thousands of small grass tufts where the mask is green (one MultiMesh, cheap).
+static func _grass(mask: Image, size: Vector2) -> MultiMeshInstance3D:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 21
-	for i in 6:
-		var p := MeshInstance3D.new()
-		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var cm := CylinderMesh.new()
-		var r := rng.randf_range(0.5, 1.2)
-		cm.top_radius = r
-		cm.bottom_radius = r
-		cm.height = 0.01
-		cm.radial_segments = 12
-		var pmat := StandardMaterial3D.new()
-		pmat.albedo_color = Color(0.16, 0.15, 0.12, 0.55)
-		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		pmat.roughness = 0.08
-		pmat.metallic_specular = 0.9
-		cm.material = pmat
-		p.mesh = cm
-		p.position = Vector3(rng.randf_range(-arena.x / 2 + 2, arena.x / 2 - 2), 0.005, rng.randf_range(-arena.y / 2 + 2, arena.y / 2 - 2))
-		p.scale = Vector3(1, 1, rng.randf_range(0.5, 1.0))
-		p.rotation.y = rng.randf() * TAU
-		root.add_child(p)
+	rng.seed = 5
+	var xforms: Array[Transform3D] = []
+	var colors: Array[Color] = []
+	var tries := 0
+	while xforms.size() < 7000 and tries < 90000:
+		tries += 1
+		var w := Vector2(rng.randf_range(-size.x / 2, size.x / 2), rng.randf_range(-size.y / 2, size.y / 2))
+		var px := mask.get_pixel(clampi(int((w.x / size.x + 0.5) * 255), 0, 255), clampi(int((w.y / size.y + 0.5) * 255), 0, 255))
+		if px.g > 0.72 or rng.randf() > smoothstep(0.42, 0.75, px.r):
+			continue
+		var sc := rng.randf_range(0.8, 1.6) * (0.7 + px.r * 0.7)
+		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.8, 1.5), sc))
+		xforms.append(Transform3D(b, Vector3(w.x, 0, w.y)))
+		var tone := rng.randf_range(0.75, 1.15)
+		colors.append(Color(0.75 * tone, 0.8 * tone, 0.5 * tone))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _tuft_mesh()
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+		mm.set_instance_color(i, colors[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mmi
+
+## A tuft: six thin tapered blades, dark at the root, lighter at the tip.
+static func _tuft_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	for k in 6:
+		var a := TAU * k / 6.0 + rng.randf() * 0.5
+		var lean := Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.04, 0.12)
+		var side := Vector3(-sin(a), 0, cos(a)) * 0.018
+		var base := Vector3(cos(a), 0, sin(a)) * 0.03
+		var h := rng.randf_range(0.18, 0.32)
+		var tip := base + lean + Vector3(0, h, 0)
+		for v in [[base - side, Color(0.25, 0.28, 0.12)], [base + side, Color(0.25, 0.28, 0.12)], [tip, Color(0.55, 0.6, 0.3)]]:
+			st.set_color(v[1])
+			st.set_normal(Vector3.UP)
+			st.add_vertex(v[0])
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.roughness = 0.9
+	st.set_material(m)
+	return st.commit()
+
+## Battle leftovers: arrows stuck in the mud, dropped shields and spears, logs, broken fences, pots.
+static func _debris(root: Node3D, arena: Vector2) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	var hx := arena.x / 2.0 - 1.0
+	var hz := arena.y / 2.0 - 1.0
+	for i in 34:  # arrows, stuck at an angle
+		var a := _place(root, "res://assets/weapons/arrow.glb", Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, 1.3)
+		if a:
+			a.rotation.x = deg_to_rad(rng.randf_range(115, 155))
+			a.position.y = 0.25
+	var lying := [["res://assets/weapons/round_shield_blue_white.glb", 1.4], ["res://assets/weapons/spear.glb", 1.4], ["res://assets/weapons/short_sword.glb", 1.4], [PACK + "logs_a.glb", 1.2], [PACK + "logs_b.glb", 1.2], [PACK + "fence_broken.glb", 1.3], [PACK + "pot.glb", 1.2], [PACK + "jug.glb", 1.2], [PACK + "rocks_a.glb", 1.0], [PACK + "rocks_c.glb", 0.8], [PACK + "sign_c.glb", 1.2]]
+	for i in 26:
+		var it: Array = lying[rng.randi() % lying.size()]
+		var n := _place(root, it[0], Vector3(rng.randf_range(-hx, hx), 0.0, rng.randf_range(-hz, hz)), rng.randf() * TAU, it[1])
+		if n and String(it[0]).contains("weapons"):
+			n.rotation.x = PI / 2  # lying flat in the mud
+			n.position.y = 0.04
+	_place(root, PACK + "cart.glb", Vector3(-hx + 4, 0, -hz + 3), 0.6, 1.3).rotation.z = 0.25  # tipped over
+	_place(root, PACK + "barrow.glb", Vector3(hx - 5, 0, hz - 2), 2.2, 1.2)
 
 static func _place(root: Node3D, path: String, pos: Vector3, rot: float, scale: float) -> Node3D:
 	if not ResourceLoader.exists(path):
