@@ -43,7 +43,7 @@ var odin: OdinMode
 var bowl: Bowl
 var fx: OdinFx
 var hud: BattleHud
-var _cam: Camera3D
+var cam_rig: BattleCamera
 
 func _ready() -> void:
 	_build_arena()
@@ -64,6 +64,8 @@ func _build_ui() -> void:
 	hud.setup(self, odin, bowl)
 	odin.setup(self, bowl)
 	odin.state_changed.connect(func(st): fx.set_active(st != OdinMode.State.IDLE))
+	odin.state_changed.connect(func(st): if st == OdinMode.State.IDLE: cam_rig.back_home())
+	odin.entered.connect(cam_rig.focus)
 	odin.released.connect(show_power_fx)
 	ended.connect(func(v): hud.show_banner(v))
 
@@ -74,6 +76,8 @@ func full_restart() -> void:
 	restart()
 	if fx:
 		fx.set_active(false, true)
+	if cam_rig:
+		cam_rig.snap_home()
 	if hud:
 		hud.hide_banner()
 
@@ -92,18 +96,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		odin.handle_power_key(OdinMode.ROOTS)
 	elif event.is_action_pressed("mode_3"):
 		odin.handle_power_key(OdinMode.VALKYRIE)
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var hit = _ground_point(event.position)
-		if hit != null:
-			odin.handle_click(hit)
-
-func _ground_point(screen: Vector2) -> Variant:
-	var from := _cam.project_ray_origin(screen)
-	var dir := _cam.project_ray_normal(screen)
-	if absf(dir.y) < 1e-4:
-		return null
-	var t := -from.y / dir.y
-	return from + dir * t if t > 0.0 else null
 
 ## Short graybox flash where a power lands.
 func show_power_fx(power: int, at: Vector3) -> void:
@@ -245,12 +237,8 @@ func _build_arena() -> void:
 	var hz := ARENA.y / 2.0
 	for w in [[Vector3(-hx - 0.5, 1, 0), Vector3(1, 2, ARENA.y)], [Vector3(hx + 0.5, 1, 0), Vector3(1, 2, ARENA.y)], [Vector3(0, 1, -hz - 0.5), Vector3(ARENA.x, 2, 1)], [Vector3(0, 1, hz + 0.5), Vector3(ARENA.x, 2, 1)]]:
 		_box(w[0], w[1], Color.BLACK, false)
-	_cam = Camera3D.new()
-	_cam.fov = 45
-	add_child(_cam)
-	_cam.position = Vector3(0, 19, 15)
-	_cam.look_at(Vector3(0, 0, 0.5))
-	_cam.current = true
+	cam_rig = BattleCamera.new()
+	add_child(cam_rig)
 
 func _box(pos: Vector3, size: Vector3, color: Color, visible_mesh: bool) -> void:
 	var body := StaticBody3D.new()

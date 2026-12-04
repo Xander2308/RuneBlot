@@ -205,6 +205,17 @@ func _freeze(on: bool) -> void:
 	for p in _pieces:
 		p.freeze = on
 
+## Pieces lie calmly in the bowl (shown the moment Odin's view opens).
+func rest_pose() -> void:
+	stop()
+	var spots := [Vector3(-0.25, 0.12, 0.1), Vector3(0.05, 0.07, -0.25), Vector3(0.12, 0.07, -0.05), Vector3(0.3, 0.03, 0.2), Vector3(-0.05, 0.05, 0.3)]
+	var order := [die, bone_a, bone_b, coin, rune]
+	for k in order.size():
+		order[k].position = spots[k]
+		order[k].rotation = Vector3(0, k * 0.9, 0)
+		order[k].linear_velocity = Vector3.ZERO
+		order[k].angular_velocity = Vector3.ZERO
+
 func throw(seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -275,6 +286,15 @@ func show_combo(r: Dictionary, combo: Dictionary) -> void:
 	_label(rune, BagRules.RUNE_NAMES[r.rune])
 	_sum_label.text = "Bonus %d" % roundi(combo.bonus)
 	_sum_label.visible = true
+	_pop(_sum_label, 0.25)
+
+## Numbers pop up with a little overshoot.
+func _pop(l: Label3D, delay := 0.0) -> void:
+	l.scale = Vector3.ONE * 0.01
+	var tw := create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+	tw.tween_property(l, "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func hide_labels() -> void:
 	for l in _labels.values():
@@ -287,6 +307,7 @@ func _label(p: RigidBody3D, text: String) -> void:
 	l.text = text
 	l.position = p.position + Vector3(0, 0.18, 0)
 	l.visible = true
+	_pop(l)
 
 static func _up_local(b: Basis) -> Vector3:
 	return (b.orthonormalized().inverse() * Vector3.UP)

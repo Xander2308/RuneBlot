@@ -7,9 +7,9 @@ Würfel-Roguelike im nordischen Setting: Odin blickt durch den Raben auf die Ins
 ## Graybox 2 – Odin-Moment
 Feste Kampfszene: Deine Truppe kämpft automatisch gegen 7 Gegner und einen Berserker (ohne Odin verliert sie knapp). **Frage:** Ist Odins Eingriff ein Highlight?
 
-**Steuerung:** Leertaste Odin-Modus (Zeitlupe) · 1/2/3 Kraft (Blitz, Wurzeln, Walküren) · Klick Ziel · Leertaste/Klick werfen · N Neustart · Esc Menü
+**Steuerung:** Leertaste Odin-Moment (Zeitlupe, 8 s) · 1/2/3 Kraft (Blitz, Wurzeln, Walküren) – Würfel fallen automatisch, Ziel automatisch · N Neustart · Esc Menü
 
-**Worauf achten:** Ist der Moment ein Highlight? Erzeugt die Sanduhr Spannung oder Hektik? Liest du die Kombo in der Schale sofort? Macht Odin den Unterschied?
+**Worauf achten:** Ist der Moment ein Highlight? Fühlt sich das 8-Sekunden-Fenster gut an, trägt die Kamerafahrt? Liest du die Kombo in der Schale sofort? Macht Odin den Unterschied?
 
 ## Graybox 1 – Bewegung
 Ein grauer Testaufbau, der nur eine Frage beantwortet: **Fühlt sich das Steuern der Truppe smooth an – und welche Folge-Logik erzeugt die schönste Gruppendynamik?** Kein Kampf, kein Odin, keine Grafik.

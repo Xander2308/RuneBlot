@@ -105,7 +105,7 @@ func _build_visuals() -> void:
 	_status = Label3D.new()
 	_status.position.y = height + 0.7
 	_status.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_status.font_size = 96
+	_status.font_size = 64
 	_status.outline_size = 16
 	_status.modulate = Color(1, 0.9, 0.6)
 	_status.no_depth_test = true

@@ -1,21 +1,24 @@
 class_name OdinMode
 extends Node
-## Odin's intervention as a state machine. Hourglass drains (real time) only while choosing.
+## Odin's moment (v2): Space → slow motion, bowl appears, 8 s to pick a power →
+## dice fall automatically → numbers pop → real time, the power strikes. Targets are automatic.
 
 signal state_changed(state: int)
+signal entered(focus: Vector3)
 signal released(power: int, at: Vector3)
 
-enum State { IDLE, CHOOSE_POWER, CHOOSE_TARGET, THROW, ROLL, READ }
+enum State { IDLE, CHOOSE, ROLL, READ }
 enum { BLITZ, ROOTS, VALKYRIE }
-const MIN_FREE := 1.0  ## Gunst that must stay free after reserving (else the hourglass ends at once)
+
+const CHOOSE_TIME := 8.0  ## s (real time) to pick a power
 
 var state: State = State.IDLE
 var power := -1
-var target_point := Vector3.ZERO
 var combo := {}
 var casts := 0
 var battle: Battle
 var bowl: Bowl
+var _left := 0.0
 var _read_left := 0.0
 var _throw_seed := 1
 
@@ -27,81 +30,64 @@ func setup(b: Battle, bw: Bowl) -> void:
 	battle.ended.connect(func(_v): _close())
 
 func can_enter() -> bool:
-	return state == State.IDLE and battle.started and not battle.is_over and battle.gunst.can_enter(BattleTuning.min_cost() + MIN_FREE)
+	return state == State.IDLE and battle.started and not battle.is_over and battle.gunst.can_enter(BattleTuning.min_cost())
 
 func affordable(p: int) -> bool:
-	return battle.gunst.value >= Powers.cost(p) + MIN_FREE
+	return battle.gunst.value >= Powers.cost(p)
+
+func has_target(p: int) -> bool:
+	return Powers.auto_target(p, battle) != null
+
+func usable(p: int) -> bool:
+	return affordable(p) and has_target(p)
+
+func time_left() -> float:
+	return _left if state == State.CHOOSE else 0.0
 
 func try_enter() -> bool:
 	if not can_enter():
 		return false
 	battle.world_speed = BattleTuning.odin_world_speed
 	power = -1
-	_set_state(State.CHOOSE_POWER)
+	_left = CHOOSE_TIME
+	bowl.visible = true
+	bowl.rest_pose()
+	_set_state(State.CHOOSE)
+	entered.emit(_focus_point())
 	return true
 
+## Pick a power: dice fall at once. Target is chosen automatically at release.
 func choose_power(p: int) -> bool:
-	if state != State.CHOOSE_POWER and state != State.CHOOSE_TARGET:
+	if state != State.CHOOSE or not usable(p):
 		return false
-	if not affordable(p):
-		return false  # keeps an earlier, affordable choice
-	battle.gunst.unreserve()
 	battle.gunst.reserve(Powers.cost(p))
 	power = p
-	_set_state(State.CHOOSE_TARGET)
-	return true
-
-func choose_target(point: Vector3) -> bool:
-	if state != State.CHOOSE_TARGET or not Powers.valid_target(power, point, battle):
-		return false
-	target_point = point
-	bowl.visible = true
-	bowl.hide_labels()
-	_set_state(State.THROW)
-	return true
-
-func throw_bag() -> void:
-	if state != State.THROW:
-		return
 	_throw_seed += 1
 	bowl.throw(int(Time.get_ticks_usec()) + _throw_seed)
 	_set_state(State.ROLL)
+	return true
 
 func cancel() -> void:
-	if state == State.CHOOSE_POWER or state == State.CHOOSE_TARGET:
+	if state == State.CHOOSE:
 		_close()
 
-## Input helpers (keys / click), ignored outside the step they belong to.
 func handle_space() -> void:
 	match state:
 		State.IDLE:
 			try_enter()
-		State.CHOOSE_POWER, State.CHOOSE_TARGET:
+		State.CHOOSE:
 			cancel()
-		State.THROW:
-			throw_bag()
 
 func handle_power_key(p: int) -> void:
-	if state == State.CHOOSE_POWER or state == State.CHOOSE_TARGET:
-		choose_power(p)
-
-func handle_click(point: Vector3) -> void:
-	match state:
-		State.CHOOSE_TARGET:
-			choose_target(point)
-		State.THROW:
-			throw_bag()
+	choose_power(p)
 
 func _process(delta: float) -> void:
 	if battle == null:
 		return
 	match state:
-		State.CHOOSE_POWER, State.CHOOSE_TARGET, State.THROW:
-			if not battle.gunst.drain(BattleTuning.gunst_drain * delta) and power < 0:
-				_close()  # nothing reserved and nothing left
-			elif battle.gunst.free_part() <= 0.0001 and power >= 0:
-				_close()  # hourglass ran out before the throw
-			elif power < 0 and battle.gunst.value < BattleTuning.min_cost() + MIN_FREE:
+		State.CHOOSE:
+			_left -= delta
+			if _left <= 0.0:
 				_close()
 		State.READ:
 			_read_left -= delta
@@ -119,11 +105,14 @@ func _on_settled(readings: Dictionary) -> void:
 func _release() -> void:
 	battle.gunst.spend_reserved()
 	battle.world_speed = 1.0
-	var at := Powers.apply(power, target_point, combo, battle)
+	var target = Powers.auto_target(power, battle)
+	var at := Powers.apply(power, target if target != null else _focus_point(), combo, battle)
 	casts += 1
 	bowl.visible = false
+	var p := power
+	power = -1
 	_set_state(State.IDLE)
-	released.emit(power, at)
+	released.emit(p, at)
 
 func _close() -> void:
 	if state == State.IDLE:
@@ -134,6 +123,19 @@ func _close() -> void:
 	bowl.visible = false
 	power = -1
 	_set_state(State.IDLE)
+
+## Where the camera looks: the berserker if he is winding up, else the middle of the fight.
+func _focus_point() -> Vector3:
+	var bz := battle.berserker
+	if bz and bz.alive and bz.windup_left >= 0.0:
+		return bz.global_position
+	var c := Vector3.ZERO
+	var n := 0
+	for u in battle.all_units():
+		if u.alive:
+			c += u.global_position
+			n += 1
+	return c / n if n > 0 else Vector3.ZERO
 
 func _set_state(s: State) -> void:
 	state = s

@@ -42,7 +42,7 @@
 - Jede Kraft hat **Grundwirkung**; der Beutelwurf gibt nur **Bonus** (Schaden, Multiplikator, Reichweite, …). Kein Nachwerfen.
 - Beutelteile: geschnitzte Würfel, Runentafeln, Knochen, Münzen; Seiten können verzaubert sein. Die Lage zählt (z. B. gestapelte Knochen = Multiplikator). Echte Physik, aber jede Kombo wird in der Schale sofort lesbar angezeigt. *(Vorschlag)*
 - Kräfte aus der nordischen Mythologie in drei Ästen (Zorn, Schutz, List), Abschluss Ragnarök. Liste noch offen.
-- **Entschieden (04.12.2026):** Variante C – Zeitlupe (~2 %) mit Gunst-Sanduhr; Details siehe Graybox 2.
+- **Entschieden (04.12.2026, nach Playtest):** Zeitlupe mit 8-Sekunden-Fenster zur Kraftwahl, Würfel fallen automatisch, Ziele automatisch; Gunst nur als Währung. Details siehe Graybox 2.
 
 ## Ziel und Scheitern
 - Ziel einer Map: die gegnerische Stadt erreichen und einnehmen. Run: bis zum finalen Ziel kommen. *(Vorschlag)*
@@ -124,7 +124,7 @@ Erst danach: Look, Vorbereitung, Höhle, weitere Systeme.
 
 ## Graybox 2 – Odin-Moment
 
-**Frage:** Ist Odins Eingriff ein Highlight – fühlt sich „Zeitlupe → Kraft wählen → Beutel werfen → Entladung“ wuchtig und spannend an, und trägt die Gunst-Sanduhr?
+**Frage:** Ist Odins Eingriff ein Highlight – fühlt sich „Zeitlupe + Kamerafahrt → Kraft wählen → Würfel fallen → Entladung“ wuchtig und spannend an?
 
 **Szene** *(Vorschlag)*
 - Eigene Szene, kein Laufen über die Map: ein offenes Graybox-Schlachtfeld (Diorama-Größe), feste Kamera schräg von oben, ganze Szene im Blick.
@@ -139,19 +139,20 @@ Erst danach: Look, Vorbereitung, Höhle, weitere Systeme.
 - **Berserker:** holt alle ~8 s sichtbar zu einem großen Flächenschlag aus (2,5 s Ausholen, roter Kreis am Boden wächst). Trifft er, fallen 2–3 deiner Figuren. Betäuben oder Festhalten unterbricht das Ausholen.
 
 **Odins Gunst**
-- Leiste 0–100 (oben in der Mitte). Füllt sich: **+10 pro besiegtem Gegner, +3 pro eigenem Treffer.** Startwert 50 *(Vorschlag)*.
-- **Leertaste** = Odin-Modus *(Vorschlag)*. Nur möglich, wenn die Gunst mindestens für die billigste Kraft reicht – sonst Leiste/Hinweis ausgegraut.
-- Im Modus: Welt auf **~2 %**, entsättigt, chromatische Aberration am Rand.
-- **Sanduhr:** Solange du **wählst** (Kraft + Ziel) **und bis du wirfst**, fließt die Gunst mit **5 pro Sekunde** ab. Beim Wählen der Kraft werden ihre Kosten **reserviert** (in der Leiste markiert) – die Sanduhr kann sie nicht mehr auffressen. Läuft der Rest leer, bevor du geworfen hast → Modus endet ohne Eingriff, Reservierung verfällt zurück.
-- Während der Beutel in der Schale rollt, **steht die Sanduhr** (der Wurf soll nie durch Pech beim Rollen scheitern). Beim Entladen werden die reservierten Kosten abgezogen.
-- Leertaste im Wähl-Schritt = Modus abbrechen (verbrauchte Sanduhr-Gunst ist weg); im Wurf-Schritt wirft die Leertaste.
+- Leiste 0–100 (oben in der Mitte). Füllt sich: **+10 pro besiegtem Gegner, +0,25 pro eigenem Treffer.** Startwert 50.
+- Gunst ist nur noch Währung (Kosten 20/30/40) – **nichts läuft ab** (Playtest 04.12.2026: die ablaufende Gunst „haut nicht hin“).
 
-**Ablauf im Modus**
-1. **Kraft wählen:** Tasten **1/2/3** oder Klick auf eine der drei Karten unten. Zu teure Kräfte sind ausgegraut.
-2. **Ziel wählen:** Klick ins Schlachtfeld – Blitz: ein Gegner · Wurzeln: Kreis (Radius 3 m) · Walküren: eine eigene Figur (verwundet oder gefallen).
-3. **Werfen:** Die Holzschale erscheint rechts (eigene kleine 3D-Ansicht, normale Geschwindigkeit). Klick/Leertaste wirft den Beutel; die Teile fallen mit echter Physik. Ab hier steht die Sanduhr.
-4. **Ablesen:** Liegt alles still (max. ~2 s), zeigt die Schale die Kombo direkt an den Teilen (z. B. „5“ am Würfel, „×3“ an den Knochen, „Reichweite +“ an der Münze) und als Summe darunter.
-5. **Entladen:** Kraftkosten werden abgezogen, die Zeitlupe löst sich, die Kraft schlägt ein.
+**Ablauf im Odin-Moment (Version 2, nach Playtest 04.12.2026)**
+1. **Leertaste:** Zeitlupe (~2 %), Odin-Look (entsättigt, chromatische Aberration), **die Kamera fährt dynamisch an die Szene heran** (Berserker, wenn er ausholt, sonst Kampfmitte). **Die Schale ist sofort da.**
+2. **8 Sekunden** zum Wählen der Kraft (sichtbarer Countdown). Nichts gewählt → Moment endet ohne Eingriff, keine Gunst weg. Leertaste erneut = abbrechen.
+3. **1/2/3** (oder Klick auf die Karte): **die Würfel fallen automatisch** in die Schale. Kraft nur wählbar, wenn die Gunst reicht und es ein Ziel gibt.
+4. **Zahlen ploppen auf** (Würfelwert, Multiplikator, Münze, Rune, Bonus-Summe).
+5. Kurzer Moment, dann **Echtzeit – die Aktion passiert**, Kosten werden abgezogen. **Die Kamera fährt danach langsam wieder raus.**
+
+**Ziele (automatisch – Entscheidung A)**
+- **Blitz:** der gefährlichste Gegner – der Berserker, wenn er ausholt, sonst der stärkste Gegner nahe deiner Truppe.
+- **Wurzeln:** dort, wo die meisten Gegner zusammenstehen.
+- **Walküren:** wer am meisten braucht – zuerst Gefallene, sonst der am stärksten Verwundete. Kein Ziel → Karte ausgegraut.
 
 **Kräfte** (Grundwirkung immer – der Beutel gibt nur Bonus)
 - **Thors Blitz** (30 Gunst): Schaden + 2 s Betäubung an einem Gegner. Bonus = Würfelwert × Knochen-Multiplikator auf den Schaden.
@@ -164,13 +165,13 @@ Erst danach: Look, Vorbereitung, Höhle, weitere Systeme.
 - **Münze:** Kopf = Reichweite/Radius +50 % (Blitz springt dann auf einen zweiten Gegner über); Zahl = nichts.
 - **Runentafel** (4 Seiten): Thurisaz = +1 s Betäubung/Festhalten · Sowilo = +50 % Bonus · Algiz = Truppe kurz geschützt · Isa = nichts.
 
-**Nur dieses Limit-Modell** (Sanduhr), keine umschaltbaren Alternativen *(Claudes Entscheidung – du hast C gewählt)*.
+Grafik der Schale/Würfel: im nächsten Schritt.
 
 **Nicht drin:** Truppensteuerung/Laufen, Beute, Beutel zusammenstellen, Skilltree, Höhle, Grafik, Sound.
 
 **Worauf du beim Test achtest**
 - Ist der Moment ein Highlight? Fühlt sich der Wechsel in die Zeitlupe gut an?
-- Erzeugt die Sanduhr gute Spannung – oder Hektik?
+- Fühlt sich das 8-Sekunden-Fenster gut an? Trägt die Kamerafahrt den Moment?
 - Liest du die Kombo in der Schale sofort?
 - Macht Odin den Unterschied zwischen Niederlage und Sieg?
 

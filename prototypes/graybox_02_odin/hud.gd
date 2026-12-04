@@ -3,12 +3,9 @@ extends CanvasLayer
 ## Gunst bar (with reserved part), three power cards, step hint, end banner, key help.
 ## Holds the bowl on the right side. No control takes keyboard focus.
 
-const HELP := "Leertaste Odin · 1/2/3 Kraft · Klick Ziel · N Neustart · Esc Menü"
+const HELP := "Leertaste Odin · 1/2/3 Kraft · N Neustart · Esc Menü"
 const STEP_TEXT := {
-	OdinMode.State.CHOOSE_POWER: "Kraft wählen (1/2/3)",
-	OdinMode.State.CHOOSE_TARGET: "Ziel wählen (Klick)",
-	OdinMode.State.THROW: "Werfen – Leertaste / Klick",
-	OdinMode.State.ROLL: "…",
+	OdinMode.State.ROLL: "Die Würfel fallen …",
 	OdinMode.State.READ: "",
 }
 const BAR_W := 420.0
@@ -22,6 +19,7 @@ var _step: Label
 var _banner: Label
 var _cards: Array[PanelContainer] = []
 var _card_styles: Array[StyleBoxFlat] = []
+var _card_labels: Array[Label] = []
 
 func setup(b: Battle, o: OdinMode, bowl: Bowl) -> void:
 	battle = b
@@ -86,6 +84,7 @@ func setup(b: Battle, o: OdinMode, bowl: Bowl) -> void:
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.add_theme_font_size_override("font_size", 20)
 		pc.add_child(l)
+		_card_labels.append(l)
 		cards.add_child(pc)
 		pc.gui_input.connect(_on_card_input.bind(p))
 		_cards.append(pc)
@@ -152,11 +151,16 @@ func _process(_delta: float) -> void:
 		_step.text = "" if odin.can_enter() or not battle.started else ("Gunst reicht nicht" if not battle.is_over else "")
 		if odin.can_enter():
 			_step.text = "Leertaste – Odin greift ein"
+	elif odin.state == OdinMode.State.CHOOSE:
+		_step.text = "Kraft wählen (1/2/3) – %.1f s" % odin.time_left()
 	else:
 		_step.text = STEP_TEXT.get(odin.state, "")
 	for p in 3:
-		var affordable := odin.affordable(p)
-		_cards[p].modulate = Color(1, 1, 1, 1.0 if affordable else 0.4)
+		var usable := odin.usable(p)
+		_cards[p].modulate = Color(1, 1, 1, 1.0 if usable else 0.4)
+		_card_labels[p].text = "%d  %s\n%d Gunst" % [p + 1, Powers.NAMES[p], roundi(Powers.cost(p))]
+		if odin.affordable(p) and not odin.has_target(p):
+			_card_labels[p].text = "%d  %s\nkein Ziel" % [p + 1, Powers.NAMES[p]]
 		_card_styles[p].border_width_left = 3 if odin.power == p and not idle else 0
 		_card_styles[p].border_width_right = _card_styles[p].border_width_left
 		_card_styles[p].border_width_top = _card_styles[p].border_width_left

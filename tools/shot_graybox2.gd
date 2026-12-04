@@ -22,14 +22,14 @@ func _go() -> void:
 	for i in 30:
 		await physics_frame
 	b.odin.try_enter()
-	b.odin.choose_power(OdinMode.BLITZ)
-	for i in 20:
+	for i in 50:
 		await process_frame
 	await _shot("g2_odin_choose")
-	b.odin.choose_target(b.berserker.global_position)
-	b.odin.throw_bag()
+	b.odin.choose_power(OdinMode.BLITZ)
 	while b.odin.state == OdinMode.State.ROLL:
 		await physics_frame
+	for i in 25:
+		await process_frame
 	await _shot("g2_odin_read")
 	while b.odin.state != OdinMode.State.IDLE:
 		await process_frame

@@ -8,16 +8,57 @@ const TARGET_PICK := 2.5  ## m around the click
 static func cost(p: int) -> float:
 	return [BattleTuning.cost_blitz, BattleTuning.cost_roots, BattleTuning.cost_valkyrie][p]
 
-## Is the clicked point a valid target right now?
-static func valid_target(p: int, point: Vector3, battle: Battle) -> bool:
+## Automatic target (decision A): returns a world point, or null when there is nothing to do.
+static func auto_target(p: int, battle: Battle) -> Variant:
 	match p:
 		OdinMode.BLITZ:
-			return battle.unit_near(point, CombatUnit.Team.ENEMY, TARGET_PICK) != null
+			var bz := battle.berserker
+			if bz and bz.alive and bz.windup_left >= 0.0:
+				return bz.global_position
+			# strongest enemy close to the troop (fallback: nearest to the troop)
+			var troop := battle.living(CombatUnit.Team.TROOP)
+			var best: CombatUnit = null
+			var best_score := -INF
+			for e in battle.living(CombatUnit.Team.ENEMY):
+				var d := INF
+				for t in troop:
+					d = minf(d, e.pos2().distance_to(t.pos2()))
+				var score := e.hp - d * 15.0
+				if score > best_score:
+					best_score = score
+					best = e
+			return best.global_position if best else null
 		OdinMode.ROOTS:
-			return absf(point.x) <= Battle.ARENA.x / 2.0 and absf(point.z) <= Battle.ARENA.y / 2.0
+			var enemies := battle.living(CombatUnit.Team.ENEMY)
+			var best_p = null
+			var best_n := 0
+			for c in enemies:
+				var n := 0
+				var sum := Vector2.ZERO
+				for e in enemies:
+					if e.pos2().distance_to(c.pos2()) <= BattleTuning.roots_radius:
+						n += 1
+						sum += e.pos2()
+				if n > best_n:
+					best_n = n
+					var m := sum / n
+					best_p = Vector3(m.x, 0, m.y)
+			return best_p
 		OdinMode.VALKYRIE:
-			return _valkyrie_target(point, battle, TARGET_PICK) != null
-	return false
+			var fallen: CombatUnit = null
+			var wounded: CombatUnit = null
+			var worst := 1.0
+			for u in battle.all_units():
+				if u.team != CombatUnit.Team.TROOP:
+					continue
+				if not u.alive:
+					fallen = u
+				elif u.hp / u.max_hp < worst:
+					worst = u.hp / u.max_hp
+					wounded = u
+			var t := fallen if fallen else wounded
+			return t.global_position if t else null
+	return null
 
 static func _valkyrie_target(point: Vector3, battle: Battle, max_dist: float) -> CombatUnit:
 	var best: CombatUnit = null
@@ -62,7 +103,7 @@ static func apply(p: int, point: Vector3, combo: Dictionary, battle: Battle) -> 
 				if e.pos2().distance_to(Vector2(point.x, point.z)) <= r + e.radius:
 					e.apply_root(sec)
 		OdinMode.VALKYRIE:
-			var u := _valkyrie_target(point, battle, TARGET_PICK)
+			var u := _valkyrie_target(point, battle, 0.6)  # the auto-picked figure itself
 			if u == null:
 				u = _valkyrie_target(point, battle, INF)
 			if u == null:
