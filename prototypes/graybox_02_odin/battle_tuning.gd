@@ -5,7 +5,7 @@ extends RefCounted
 # Gunst / Odin
 static var gunst_start := 50.0
 static var gunst_per_kill := 10.0
-static var gunst_per_hit := 3.0
+static var gunst_per_hit := 0.25  ## brief said 3 – that filled the bar in seconds (≈7 hits/s)
 static var gunst_drain := 5.0
 static var cost_blitz := 30.0
 static var cost_roots := 20.0
@@ -27,3 +27,20 @@ static var algiz_seconds := 3.0
 
 static func min_cost() -> float:
 	return minf(cost_roots, minf(cost_blitz, cost_valkyrie))
+
+# Units: [hp, damage, cooldown s, range m, speed m/s]
+static var stats := {
+	"leader": [198.0, 14.9, 1.0, 1.2, 3.2],
+	"shield": [216.0, 10.3, 1.1, 1.2, 3.0],
+	"warrior": [162.0, 16.1, 1.0, 1.2, 3.2],
+	"archer": [108.0, 11.5, 1.3, 7.0, 3.0],
+	"mage": [99.0, 18.4, 1.8, 6.5, 2.8],
+	"grunt": [153.0, 12.0, 1.1, 1.2, 3.0],
+	"enemy_archer": [99.0, 9.0, 1.3, 7.0, 2.9],
+	"berserker": [380.0, 22.0, 1.4, 1.6, 2.6],
+}
+static var berserker_interval := 10.0
+static var berserker_windup := 2.5
+static var berserker_radius := 3.0
+static var berserker_aoe := 165.0
+static var start_delay := 2.0
