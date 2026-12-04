@@ -31,3 +31,5 @@ func _unhandled_input(event: InputEvent) -> void:
 		troop.cycle_shape()
 	elif event.is_action_pressed("regroup"):
 		troop.regroup()
+	elif event.is_action_pressed("back"):
+		get_tree().change_scene_to_file("res://prototypes/launcher/launcher.tscn")
