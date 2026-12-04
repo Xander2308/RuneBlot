@@ -4,13 +4,22 @@ Würfel-Roguelike im nordischen Setting: Odin blickt durch den Raben auf die Ins
 
 **Spielen im Browser:** https://xander2308.github.io/RuneBlot/
 
-## Aktueller Stand: Würfel-Labor
-- Terrassen-Insel mit Kollision, Wasser mit Schaum, Runenkreis, Truppen, Langschiff
-- W4, W6, W8 und Knochen mit echter Physik (Jolt), Beutelwurf auf ballistischer Bahn
-- Runenmagnet zieht fallende Würfel an, im Kreis zählt der Wert doppelt
-- Zeitlupe für den letzten rollenden Würfel, Klack-Geräusche je Material
+## Aktueller Stand: Graybox 1 – Bewegung
+Ein grauer Testaufbau, der nur eine Frage beantwortet: **Fühlt sich das Steuern der Truppe smooth an – und welche Folge-Logik erzeugt die schönste Gruppendynamik?** Kein Kampf, kein Odin, keine Grafik.
+
+**Steuerung:** WASD bewegen · 1 Feste Formation · 2 Elastisches Netz · 3 Schwarm · F Formationsform (Keil/Linie/Kreis) · Tab Regler · Mausrad Zoom
+
+**Worauf achten:**
+- Fühlt sich der Anführer direkt und smooth an?
+- Welcher Modus wirkt am meisten wie eine Bande?
+- Wie verhalten sie sich am Engpass, auf der Brücke, in der Kurve?
+
+Gute Reglerwerte über „Werte kopieren“ (im Tab-Panel) festhalten.
+
+Spiel-Brief: `design/game-brief.md` · Plan: `docs/superpowers/plans/` · Das frühere Würfel-Labor liegt weiter unter `scripts/` und `scenes/`, ist aber nicht mehr die Startszene.
 
 ## Technik
 - Godot 4.7, GDScript, Renderer „Compatibility“ (läuft im Browser)
 - Jeder Push auf `main` baut automatisch den Web-Export und veröffentlicht ihn über GitHub Pages (`.github/workflows/deploy-web.yml`)
 - Lokal öffnen: Godot 4.7 starten → Importieren → `project.godot` wählen
+- Tests: `godot --headless --fixed-fps 120 --path . -s tests/run_tests.gd`
