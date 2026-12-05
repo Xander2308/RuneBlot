@@ -160,3 +160,21 @@ func test_fight_camera_widens_when_the_fight_spreads() -> void:
 	assert_true(far_zoom > near_zoom + 0.05, "a spread-out fight is framed wider (%.2f vs %.2f)" % [far_zoom, near_zoom])
 	assert_true(near_zoom <= 0.02, "a tight melee stays in the close-up")
 	s.queue_free()
+
+func test_ambushes_are_not_marked_but_ravens_lure_to_the_detours() -> void:
+	var s := await _scene()
+	for a in IslandLayout.AMBUSHES:
+		assert_false(s.world.markers[a[0]][0].visible, "no debug ring gives %s away" % a[0])
+	var detours := 0
+	for a in IslandLayout.AMBUSHES:
+		if a[2]:
+			detours += 1
+			assert_true(s.world.ravens.has(a[0]), "a raven sits at the detour %s" % a[0])
+	assert_true(detours == 3, "three detours")
+	assert_true(s.world.goal_beacon != null, "the goal is a beacon you can see from afar")
+	s.troop.leader.global_position = IslandLayout.AMBUSHES[1][1]
+	for i in 400:   # tweens run on (slow-motion) process time
+		await tree.process_frame
+	var r = s.world.ravens.get(IslandLayout.AMBUSHES[1][0])
+	assert_true(not is_instance_valid(r) or (r as Node3D).global_position.y > s.layout.walk_height(IslandLayout.AMBUSHES[1][1].x, IslandLayout.AMBUSHES[1][1].z) + 3.0, "the raven takes off when the ambush springs")
+	s.queue_free()

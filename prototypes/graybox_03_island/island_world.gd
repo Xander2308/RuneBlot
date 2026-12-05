@@ -1232,11 +1232,74 @@ func _ships() -> void:
 		bob.tween_property(n, "position:y", 0.35, 2.2).set_trans(Tween.TRANS_SINE)
 		bob.tween_property(n, "position:y", 0.6, 2.2).set_trans(Tween.TRANS_SINE)
 
+var ravens := {}        ## detour ambush name → raven on its post (lures off the main path)
+var goal_beacon: Node3D
+
+## An ambush must surprise: its ring and name are a debug aid only (M toggles them).
+## Detours get one of Odin's ravens as a lure, the goal a beacon fire under a banner.
 func _markers() -> void:
 	for a in IslandLayout.AMBUSHES:
 		markers[a[0]] = _marker(a[1], ("Hinterhalt · " + a[0]) + (" (Abstecher)" if a[2] else ""), Color(0.85, 0.2, 0.12), 3.0)
+		if a[2]:
+			ravens[a[0]] = _raven(a[1])
 	markers["big"] = _marker(IslandLayout.BIG_FIGHT, "Großer Kampf", Color(0.95, 0.7, 0.2), 7.0)
-	_marker(IslandLayout.GOAL, "Ziel", UiArt.BONE, 3.0)
+	show_markers(false)
+	_beacon(IslandLayout.GOAL)
+
+func show_markers(on: bool) -> void:
+	for k in markers:
+		for n in markers[k]:
+			(n as Node3D).visible = on
+
+func _raven(at: Vector3) -> Node3D:
+	var p := Vector3(at.x + 1.6, layout.walk_height(at.x + 1.6, at.z - 1.0), at.z - 1.0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_beam(st, p - Vector3(0, 0.3, 0), p + Vector3(0, 1.7, 0), 0.22, 0.22, C_WOOD_DK)   # a lone post
+	_mesh(st, true)
+	var path := "res://assets/models/hoehle/raven.glb"
+	var r: Node3D = (load(path) as PackedScene).instantiate() if ResourceLoader.exists(path) else Node3D.new()
+	r.scale = Vector3.ONE * 0.75
+	r.position = p + Vector3(0, 1.7 + 0.36, 0)
+	r.rotation.y = 0.6
+	add_child(r)
+	var bob := r.create_tween().set_loops()   # it shifts its weight now and then
+	bob.tween_property(r, "rotation:y", 0.2, 1.4).set_delay(1.2)
+	bob.tween_property(r, "rotation:y", 0.8, 1.1).set_delay(2.0)
+	return r
+
+## The raven at a sprung ambush flies off (it saw them coming).
+func raven_away(name: String) -> void:
+	var r: Node3D = ravens.get(name)
+	if r == null or not is_instance_valid(r):
+		return
+	ravens.erase(name)
+	var tw := r.create_tween()
+	tw.tween_property(r, "position", r.position + Vector3(6, 9, -8), 2.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(r, "scale", Vector3.ONE * 0.3, 2.0)
+	tw.tween_callback(r.queue_free)
+	ravens[name] = r
+
+func _beacon(at: Vector3) -> void:
+	var y := layout.walk_height(at.x, at.z)
+	goal_beacon = Node3D.new()
+	goal_beacon.position = Vector3(at.x + 2.5, y, at.z - 1.5)
+	add_child(goal_beacon)
+	goal_beacon.add_child(LookA.banner(Vector3.ZERO))
+	var bf: Node3D = (load(BATTLE + "bonfire_big.glb") as PackedScene).instantiate()
+	bf.scale = Vector3.ONE * 1.6
+	bf.position = Vector3(1.2, 0.345 * 1.6 - 0.05, 0.6)
+	goal_beacon.add_child(bf)
+	var fp := LookA.fire_particles()
+	fp.position = Vector3(1.2, 0.7, 0.6)
+	goal_beacon.add_child(fp)
+	goal_beacon.add_child(LookA.smoke_column())   # seen from everywhere on the island
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.7, 0.35)
+	l.light_energy = 2.5
+	l.omni_range = 9.0
+	l.position = Vector3(1.2, 1.5, 0.6)
+	goal_beacon.add_child(l)
 
 func _marker(at: Vector3, text: String, col: Color, r: float) -> Array:
 	var y := layout.walk_height(at.x, at.z)

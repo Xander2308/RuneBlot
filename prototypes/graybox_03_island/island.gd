@@ -36,6 +36,7 @@ var _loot_items: Array[String] = []
 var _loot_gunst := LOOT_GUNST
 var _big := false
 var _fight_base_zoom := 0.0
+var _markers_on := false
 var _ambush := -1
 var _after := -1.0
 var _won := false
@@ -200,6 +201,7 @@ func _start_ambush(k: int) -> void:
 	_big = false
 	_begin_fight(11 + k, enemy_spec, spots[spots.size() - 1] if a[4] else null, [], FIGHT_ZOOM)
 	world.clear_marker(a[0])
+	world.raven_away(a[0])
 	_reveal("Hinterhalt", a[0])
 
 ## The big fight: wave 1 lined up on the far side of the arena, wave 2 with the berserker
@@ -591,6 +593,10 @@ func _pick_up() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("back"):
 		get_tree().change_scene_to_file("res://prototypes/launcher/launcher.tscn")
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_M:
+		_markers_on = not _markers_on   # debug: show where the ambushes lie
+		world.show_markers(_markers_on)
 		return
 	if battle != null:   # during a fight Space and 1/2/3 belong to Odin (the battle reads them)
 		return
