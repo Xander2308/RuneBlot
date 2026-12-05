@@ -473,6 +473,14 @@ func _land_hit() -> void:
 		return
 	if t.pos2().distance_to(pos2()) > attack_range + radius + 1.0:
 		return  # it got away
+	if attack_range > 3.0 and battle.with_ui and not battle.standalone:
+		# the arrow or bolt is seen flying: the hit lands when it arrives (battle clock, so Odin's slow-mo holds it)
+		battle.show_shot(self, t)
+		var flight := t.pos2().distance_to(pos2()) / (22.0 if kind == "mage" else 30.0)
+		battle.later(flight, func():
+			if is_instance_valid(t) and t.alive:
+				t.take_damage(damage, self if is_instance_valid(self) else null))
+		return
 	t.take_damage(damage, self)
 	if attack_range > 3.0:
 		battle.show_shot(self, t)

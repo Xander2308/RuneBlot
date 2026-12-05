@@ -47,6 +47,8 @@ var fire_interval := BattleTuning.fire_interval
 var fire_zone: FireZone
 var _next_fire := -1.0
 var _dedicated_done := false
+var _later: Array = []   ## [battle clock, Callable] – things that happen a little later in fight time
+var _hitstop := 0.0
 var personal_space := 0.0  ## m fighters keep from their own side (0: off, the Graybox-2 field)
 var wave_at := 2
 var wave := 0
@@ -170,6 +172,7 @@ func restart() -> void:
 	gunst = Gunst.new()
 	gunst.value = BattleTuning.gunst_start if gunst_start < 0.0 else gunst_start
 	wave = 0
+	_later.clear()
 	_next_fire = -1.0
 	_dedicated_done = false
 	if fire_zone:
@@ -235,6 +238,19 @@ func formation_left() -> float:
 	var d := BattleTuning.start_delay if start_delay < 0.0 else start_delay
 	return maxf(0.0, d - _since_ready) if not started else 0.0
 
+## Runs f after `sec` of fight time (pauses with Odin's slow motion, dropped on restart).
+func later(sec: float, f: Callable) -> void:
+	_later.append([clock + sec, f])
+
+func _run_later() -> void:
+	var due: Array = []
+	for e in _later:
+		if clock >= e[0]:
+			due.append(e)
+	for e in due:
+		_later.erase(e)
+		(e[1] as Callable).call()
+
 func ground_y(x: float, z: float) -> float:
 	return float(ground.call(x, z)) if ground.is_valid() else 0.0
 
@@ -273,6 +289,7 @@ func _physics_process(delta: float) -> void:
 		started = true
 	if started and not is_over:
 		clock += delta * world_speed
+		_run_later()
 		if mechanics:
 			_mechanics_tick(delta)
 		var troop_alive := living(CombatUnit.Team.TROOP).size()

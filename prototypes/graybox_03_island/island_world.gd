@@ -1245,6 +1245,55 @@ func _markers() -> void:
 	markers["big"] = _marker(IslandLayout.BIG_FIGHT, "Großer Kampf", Color(0.95, 0.7, 0.2), 7.0)
 	show_markers(false)
 	_beacon(IslandLayout.GOAL)
+	_signposts()
+
+## Wooden signposts where paths fork: a board per way, carved name, pointing along the path.
+const SIGNS := [
+	[Vector3(-43.5, 0, 1.0), [[Vector3(-38, 0, 9), "Arena"], [Vector3(-44, 0, -12), "Weide"]]],
+	[Vector3(33.5, 0, 10.5), [[Vector3(38, 0, 0), "Dorf"], [Vector3(34, 0, 22), "Südweiden"]]],
+	[Vector3(43.8, 0, -14.5), [[Vector3(44, 0, -22), "Dorf"], [Vector3(39.5, 0, -24.5), "Steg"]]],
+]
+var signposts: Array[Node3D] = []
+
+func _signposts() -> void:
+	for sg in SIGNS:
+		var at: Vector3 = sg[0]
+		var y := layout.walk_height(at.x, at.z)
+		var post := Node3D.new()
+		post.position = Vector3(at.x, y, at.z)
+		add_child(post)
+		signposts.append(post)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_beam(st, Vector3(0, -0.3, 0), Vector3(0, 2.7, 0), 0.24, 0.24, C_WOOD_DK)
+		var k := 0
+		for way in sg[1]:
+			var to: Vector3 = way[0]
+			var d := Vector3(to.x - at.x, 0, to.z - at.z).normalized()
+			var h := 2.35 - k * 0.62
+			var tip := d * 1.8
+			_beam(st, Vector3(0, h, 0) - d * 0.15, Vector3(0, h, 0) + tip, 0.08, 0.5, _vary(C_WOOD, 0.08))   # the board
+			var sd := d.cross(Vector3.UP).normalized()
+			_tri(st, Vector3(0, h + 0.25, 0) + tip, Vector3(0, h - 0.25, 0) + tip, Vector3(0, h, 0) + tip + d * 0.4, C_WOOD, sd)
+			_tri(st, Vector3(0, h - 0.25, 0) + tip, Vector3(0, h + 0.25, 0) + tip, Vector3(0, h, 0) + tip + d * 0.4, C_WOOD, -sd)
+			var l := Label3D.new()
+			l.text = String(way[1]).to_upper()
+			l.font = UiArt.title_font()
+			l.font_size = 64
+			l.pixel_size = 0.0065
+			l.modulate = Color(0.95, 0.88, 0.7)
+			l.outline_size = 8
+			l.outline_modulate = Color(0.12, 0.07, 0.03, 0.9)
+			l.double_sided = true
+			l.position = Vector3(0, h, 0) + d * 0.85
+			l.rotation.y = atan2(d.x, d.z) - PI / 2.0
+			l.visibility_range_end = 40.0
+			post.add_child(l)
+			k += 1
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = _flat_mat
+		post.add_child(mi)
 
 func show_markers(on: bool) -> void:
 	for k in markers:

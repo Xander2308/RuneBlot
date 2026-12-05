@@ -178,3 +178,12 @@ func test_ambushes_are_not_marked_but_ravens_lure_to_the_detours() -> void:
 	var r = s.world.ravens.get(IslandLayout.AMBUSHES[1][0])
 	assert_true(not is_instance_valid(r) or (r as Node3D).global_position.y > s.layout.walk_height(IslandLayout.AMBUSHES[1][1].x, IslandLayout.AMBUSHES[1][1].z) + 3.0, "the raven takes off when the ambush springs")
 	s.queue_free()
+
+func test_signposts_stand_at_the_forks_off_the_path() -> void:
+	var s := await _scene()
+	assert_eq(s.world.signposts.size(), IslandWorld.SIGNS.size(), "a signpost at every fork")
+	for p in s.world.signposts:
+		var q: Vector3 = p.global_position
+		assert_true(s.layout.walkable(q.x, q.z), "signpost on solid ground %s" % q)
+		assert_true(s.layout.path_distance(q.x, q.z) > 1.0, "beside the path, not on it %s" % q)
+	s.queue_free()
