@@ -216,3 +216,22 @@ func test_a_house_between_camera_and_troop_fades_as_a_whole() -> void:
 		w.update_house_fade(c + Vector3(40, 8, 40), c + Vector3(40, 0, 30), 1.0 / 60.0)
 	assert_true(float(h.material_override.get_shader_parameter("fade_all")) < 0.1, "out of the way it comes back")
 	s.queue_free()
+
+func test_a_follower_left_out_of_sight_soon_walks_back() -> void:
+	# bot 05.12.: the völva stood at the top of the west stair while the troop was far below
+	var s: Node3D = await _scene()
+	await _frames(200)   # the navigation map is ready
+	var lp := Vector3(-30.3, 0, 34.1)
+	s.troop.leader.global_position = lp
+	var lost: Node3D = null
+	for m in s.troop.members():
+		if lost == null:
+			lost = m
+			m.global_position = Vector3(-40.7, 0, 11.1)
+		else:
+			m.global_position = lp + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2))
+	var start := lost.global_position
+	await tree.create_timer(3.5, true, true).timeout   # game seconds, whatever the test frame rate
+	assert_true(lost.global_position.distance_to(start) > 1.5, "it is on its way within 3.5 s (moved %.1f m)" % lost.global_position.distance_to(start))
+	s.queue_free()
+	await _frames(2)
