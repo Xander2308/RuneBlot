@@ -194,7 +194,7 @@ func _process(delta: float) -> void:
 	_status.visible = battle == null
 	_help.visible = battle == null   # the battle HUD brings its own key line
 	_toast.position.y = 190 if battle != null else 70   # below the Gunst ring and the Odin prompt
-	world.see_through(cam._focus, 4.5 * (1.0 - smoothstep(0.15, 0.4, cam.zoom)))
+	world.see_through(cam._focus, 3.4 * (1.0 - smoothstep(0.15, 0.4, cam.zoom)))
 	_status.text = "Gunst %d%s" % [roundi(run_gunst), ("\nBeute: " + ", ".join(loot)) if not loot.is_empty() else ""]
 	if battle != null:
 		_fight_mark.global_position = battle.fight_centre() + FIGHT_FRAME_SHIFT

@@ -260,6 +260,11 @@ func _apply_light() -> void:
 	_env.fog_light_color = (DAY.fog as Color).lerp(DUSK.fog, t)
 	_env.fog_density = lerpf(DAY.fog_d, DUSK.fog_d, t)
 	_env.tonemap_exposure = lerpf(DAY["exp"], DUSK["exp"], t)
+	if LookA.is_web():   # the browser renderer has no SSAO and lights brighter: tone it to match desktop
+		_sun.light_energy *= 0.72
+		_env.ambient_light_energy *= 0.78
+		_env.tonemap_exposure *= 0.9
+		_env.adjustment_saturation = 0.88
 	for l in _fire_lights:
 		l.light_energy = l.get_meta("base") * lerpf(DAY.fire, DUSK.fire, t)
 	if _terrain_mat:
@@ -1288,19 +1293,20 @@ func _signposts() -> void:
 			var sd := d.cross(Vector3.UP).normalized()
 			_tri(st, Vector3(0, h + 0.25, 0) + tip, Vector3(0, h - 0.25, 0) + tip, Vector3(0, h, 0) + tip + d * 0.4, C_WOOD, sd)
 			_tri(st, Vector3(0, h - 0.25, 0) + tip, Vector3(0, h + 0.25, 0) + tip, Vector3(0, h, 0) + tip + d * 0.4, C_WOOD, -sd)
-			var l := Label3D.new()
-			l.text = String(way[1]).to_upper()
-			l.font = UiArt.title_font()
-			l.font_size = 64
-			l.pixel_size = 0.0065
-			l.modulate = Color(0.95, 0.88, 0.7)
-			l.outline_size = 8
-			l.outline_modulate = Color(0.12, 0.07, 0.03, 0.9)
-			l.double_sided = true
-			l.position = Vector3(0, h, 0) + d * 0.85
-			l.rotation.y = atan2(d.x, d.z) - PI / 2.0
-			l.visibility_range_end = 40.0
-			post.add_child(l)
+			var nrm := Vector3(d.z, 0, -d.x)   # the board's face
+			for side in [1.0, -1.0]:   # carved on both faces, just in front of the wood
+				var l := Label3D.new()
+				l.text = String(way[1]).to_upper()
+				l.font = UiArt.title_font()
+				l.font_size = 64
+				l.pixel_size = 0.0065
+				l.modulate = Color(0.95, 0.88, 0.7)
+				l.outline_size = 8
+				l.outline_modulate = Color(0.12, 0.07, 0.03, 0.9)
+				l.position = Vector3(0, h, 0) + d * 0.85 + nrm * 0.06 * side
+				l.rotation.y = atan2(nrm.x * side, nrm.z * side)
+				l.visibility_range_end = 40.0
+				post.add_child(l)
 			k += 1
 		var mi := MeshInstance3D.new()
 		mi.mesh = st.commit()
