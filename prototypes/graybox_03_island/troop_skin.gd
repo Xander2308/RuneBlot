@@ -27,6 +27,7 @@ func setup(t: Troop, l: IslandLayout) -> void:
 		var model := CharFactory.make(MODEL_FOR.get(m.role, "warrior"))
 		var lead := m.role == TroopMember.Role.LEADER
 		model.scale = Vector3.ONE * (1.65 if lead else 1.45)
+		model.rotation.y = PI   # the models look along +Z, TroopMember walks along −Z
 		m.add_child(model)
 		var mat := LookMaterials.facet(Color(1.15, 1.08, 0.95) if lead else Color(1, 1, 1), Color(1.0, 0.82, 0.5), 0.45, 0.5)
 		for mi in model.find_children("*", "MeshInstance3D", true, false):

@@ -174,6 +174,7 @@ func _build_model() -> void:
 	model = CharFactory.make(mk)
 	var sc: float = MODEL_SCALE.get(kind, 1.45)
 	model.scale = Vector3.ONE * sc
+	model.rotation.y = PI   # the models look along +Z, this body walks along −Z
 	_visual.add_child(model)
 	anim = model.get_node("Anim")
 	var tint := Color(1, 1, 1)
