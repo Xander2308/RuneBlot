@@ -515,6 +515,8 @@ func on_hit(attacker: CombatUnit, _victim: CombatUnit) -> void:
 func on_death(unit: CombatUnit, _killer: CombatUnit) -> void:
 	if unit.team == CombatUnit.Team.ENEMY:
 		gunst.add(BattleTuning.gunst_per_kill)
+		if mechanics and not unit.dedicated:   # Odin's favour rises with every fallen foe: show it
+			_float_text(unit.vis_pos() + Vector3(0, 2.0, 0), "+%d" % roundi(BattleTuning.gunst_per_kill), Color(1.0, 0.82, 0.35, 0.9))
 		if unit.dedicated:
 			gunst.add(BattleTuning.gunst_dedicated)
 			_float_text(unit.vis_pos() + Vector3(0, 2.4, 0), "+%d Gunst · Odin nimmt ihn" % roundi(BattleTuning.gunst_dedicated), Color(1.0, 0.82, 0.35))
