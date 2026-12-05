@@ -273,6 +273,8 @@ func _spawn(u: CombatUnit, team: CombatUnit.Team, kind: String, role: TroopMembe
 	if from != null:   # starts where it stands and walks to its place before the fight begins
 		u.form_to = u.global_position
 		u.global_position = from
+		if team == CombatUnit.Team.ENEMY and with_ui:   # breaking out of the undergrowth
+			LookA.dust_burst(Vector3(from.x, ground_y(from.x, from.z) + 0.4, from.z), self)
 	u.rotation.y = -PI / 2 if team == CombatUnit.Team.TROOP else PI / 2
 	_units.append(u)
 

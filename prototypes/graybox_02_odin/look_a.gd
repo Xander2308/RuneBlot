@@ -749,6 +749,36 @@ static func blood_burst(at: Vector3, parent: Node) -> void:
 	p.emitting = true
 	p.finished.connect(p.queue_free)
 
+## A soft burst of dust and leaves where someone breaks out of the undergrowth.
+static func dust_burst(at: Vector3, parent: Node) -> void:
+	var p := GPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.amount = 14
+	p.lifetime = 1.1
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 80
+	pm.initial_velocity_min = 0.8
+	pm.initial_velocity_max = 2.2
+	pm.gravity = Vector3(0, -0.6, 0)
+	pm.damping_min = 1.5
+	pm.damping_max = 2.5
+	pm.scale_min = 1.6
+	pm.scale_max = 3.0
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0.8))
+	g.set_color(1, Color(1, 1, 1, 0.0))
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	p.process_material = pm
+	p.draw_pass_1 = _soft_quad(Color(0.62, 0.55, 0.42, 0.55), 0.35, false)
+	parent.add_child(p)
+	p.global_position = at
+	p.emitting = true
+	p.finished.connect(p.queue_free)
+
 static var _blood_tex: Texture2D
 
 ## Dark blood pool that stays on the ground.

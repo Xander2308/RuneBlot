@@ -2,6 +2,14 @@
 
 *Stand 05.12.2026 · Grundlage: nordische Quellen (Sagas, Edda, Saxo) und der bestehende Auto-Kampf aus Graybox 2.*
 
+## Umsetzungsstand (05.12.2026, Abend)
+
+Umgesetzt in Graybox 3 (Insel), Graybox 2 bleibt unverändert:
+- **Paket A:** Skjaldborg (goldenes Band zwischen zwei Schilden, hält Pfeile ab, zieht Nahkämpfer), angekündigte Brandpfeile, Berserksgangr, Odin-Weihe durch den Speer des Jarls (goldene Rune über dem Gegner, +5 Gunst).
+- **Paket B (Teil):** Rabenauge mit Eröffnungssalve, Galdr-Runenkreis der Völva, Rudel der Plünderer.
+- **Dazu:** Nahkampf verteilt sich auf Zweikämpfe; Schlachtreihe zum Feind beim Kampfbeginn.
+- **Offen:** Eberrüssel (Keil), Hamingja/Mut des Jarls (deine Entscheidung 2), neue Einheiten und mythische Gegner.
+
 ## 1. Leitidee
 
 Der Kampf bleibt ein Auto-Kampf. Der Spieler entscheidet über **Aufstellung** (Formation, Abstand) und über **Odin** (Blitz, Wurzeln, Walküren). Damit Einheiten trotzdem unterschiedlich wirken, bekommt jede genau:
