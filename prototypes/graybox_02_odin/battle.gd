@@ -145,24 +145,154 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Short graybox flash where a power lands.
 func show_power_fx(power: int, at: Vector3) -> void:
 	impact.emit(0.8 if power == OdinMode.BLITZ else 0.3)
-	var colors := [Color(0.75, 0.85, 1.0), Color(0.35, 0.8, 0.3), Color(1.0, 0.85, 0.4)]
-	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	var r := 0.5 if power != OdinMode.ROOTS else BattleTuning.roots_radius
-	cm.top_radius = r
-	cm.bottom_radius = r
-	cm.height = 12.0 if power != OdinMode.ROOTS else 0.1
+	var g := Vector3(at.x, ground_y(at.x, at.z), at.z)
+	match power:
+		OdinMode.BLITZ:
+			_fx_lightning(g)
+		OdinMode.ROOTS:
+			_fx_roots(g)
+		_:
+			_fx_valkyrie(g)
+
+func _glow_mat(c: Color, energy: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = colors[power]
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cm.material = m
-	mi.mesh = cm
-	add_child(mi)
-	mi.global_position = Vector3(at.x, ground_y(at.x, at.z), at.z) + Vector3(0, cm.height / 2.0, 0)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
+
+## A soft disc on the ground, brightest at the middle, fading at the rim.
+func _radial_mat(c: Color, strength: float) -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = """
+shader_type spatial;
+render_mode blend_add, depth_draw_never, cull_disabled, unshaded;
+uniform vec3 tint : source_color;
+uniform float strength = 0.5;
+void fragment() {
+	float r = length(UV - 0.5) * 2.0;
+	float rim = smoothstep(0.75, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r));
+	ALBEDO = tint;
+	ALPHA = ((1.0 - smoothstep(0.0, 1.0, r)) * 0.35 + rim) * strength;
+}
+"""
+	sm.set_shader_parameter("tint", c)
+	sm.set_shader_parameter("strength", strength)
+	return sm
+
+## Thor's lightning: a jagged bolt from the sky, a white flash, then it fades.
+func _fx_lightning(g: Vector3) -> void:
+	var root := Node3D.new()
+	add_child(root)
+	root.global_position = g
+	var m := _glow_mat(Color(0.8, 0.9, 1.0), 6.0)
+	var rng := RandomNumberGenerator.new()
+	var p := Vector3(rng.randf_range(-1.5, 1.5), 16.0, rng.randf_range(-1.5, 1.5))
+	for k in 9:   # the main bolt, segment by segment down to the target
+		var q := Vector3(0, 0.9, 0).lerp(p, (8.0 - k) / 9.0) + Vector3(rng.randf_range(-0.7, 0.7), 0, rng.randf_range(-0.7, 0.7)) * (1.0 if k < 8 else 0.0)
+		var seg := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.12, 0.12, p.distance_to(q))
+		bm.material = m
+		seg.mesh = bm
+		root.add_child(seg)
+		seg.position = (p + q) / 2.0
+		if p.distance_to(q) > 0.01:
+			seg.look_at_from_position(seg.global_position, root.global_position + q, Vector3.FORWARD if absf((q - p).normalized().y) > 0.99 else Vector3.UP)
+		p = q
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.75, 0.85, 1.0)
+	l.light_energy = 10.0
+	l.omni_range = 14.0
+	l.position.y = 3.0
+	root.add_child(l)
 	var tw := create_tween()
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.7)
-	tw.tween_callback(mi.queue_free)
+	tw.tween_property(l, "light_energy", 0.0, 0.45)
+	tw.parallel().tween_property(m, "albedo_color:a", 0.0, 0.35)
+	tw.tween_callback(root.queue_free)
+	LookA.dust_burst(g + Vector3(0, 0.3, 0), self)
+
+## Yggdrasil's roots: dark thorns break out of the ground in a ring and sink again.
+func _fx_roots(g: Vector3) -> void:
+	var root := Node3D.new()
+	add_child(root)
+	root.global_position = g
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.22, 0.3, 0.12)
+	m.roughness = 0.9
+	var r := BattleTuning.roots_radius
+	for k in 14:
+		var ang := TAU * k / 14.0 + randf() * 0.3
+		var d := r * (0.35 + randf() * 0.65)
+		var thorn := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0
+		cm.bottom_radius = 0.14 + randf() * 0.1
+		cm.height = 1.1 + randf() * 0.9
+		cm.radial_segments = 5
+		cm.material = m
+		thorn.mesh = cm
+		var pos := Vector3(cos(ang) * d, 0, sin(ang) * d)
+		thorn.position = pos + Vector3(0, -cm.height, 0)
+		thorn.rotation = Vector3(randf_range(-0.35, 0.35), randf() * TAU, randf_range(-0.35, 0.35))
+		root.add_child(thorn)
+		var tw := create_tween()
+		tw.tween_property(thorn, "position:y", ground_y(g.x + pos.x, g.z + pos.z) - g.y + cm.height * 0.35, 0.18).set_delay(randf() * 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(BattleTuning.roots_seconds)
+		tw.tween_property(thorn, "position:y", -cm.height, 0.5)
+	var ring := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2.ONE * r * 2.0
+	qm.orientation = PlaneMesh.FACE_Y
+	qm.material = _radial_mat(Color(0.35, 0.8, 0.25), 0.3)
+	ring.mesh = qm
+	ring.position.y = 0.06
+	root.add_child(ring)
+	var tr := create_tween()
+	tr.tween_interval(BattleTuning.roots_seconds + 0.7)
+	tr.tween_callback(root.queue_free)
+
+## The Valkyrie: a column of golden light falls on the chosen one, feathers of light drift down.
+func _fx_valkyrie(g: Vector3) -> void:
+	var root := Node3D.new()
+	add_child(root)
+	root.global_position = g
+	var m := _glow_mat(Color(1.0, 0.85, 0.45, 0.18), 2.0)
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var col := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.25
+	cm.bottom_radius = 0.6
+	cm.height = 5.5
+	cm.cap_top = false
+	cm.cap_bottom = false
+	cm.material = m
+	col.mesh = cm
+	col.position.y = 2.75
+	var halo := MeshInstance3D.new()
+	var hq := QuadMesh.new()
+	hq.size = Vector2(3.0, 3.0)
+	hq.orientation = PlaneMesh.FACE_Y
+	hq.material = _radial_mat(Color(1.0, 0.82, 0.4), 0.7)
+	halo.mesh = hq
+	halo.position.y = 0.06
+	root.add_child(halo)
+	root.add_child(col)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.85, 0.5)
+	l.light_energy = 5.0
+	l.omni_range = 8.0
+	l.position.y = 2.0
+	root.add_child(l)
+	var tw := create_tween()
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.9).set_delay(0.25)
+	tw.parallel().tween_property(l, "light_energy", 0.0, 1.4)
+	tw.tween_callback(root.queue_free)
 
 func restart() -> void:
 	for u in _units:
