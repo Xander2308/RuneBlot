@@ -51,6 +51,8 @@ var galdr_interval := BattleTuning.galdr_interval
 var _next_galdr := {}   ## mage → fight time of its next rune circle
 var _later: Array = []   ## [battle clock, Callable] – things that happen a little later in fight time
 var _hitstop := 0.0
+var enemy_hp_mult := 1.0      ## the island's raiders are tougher than the Graybox-2 test field
+var enemy_damage_mult := 1.0
 var personal_space := 0.0  ## m fighters keep from their own side (0: off, the Graybox-2 field)
 var wave_at := 2
 var wave := 0
@@ -259,6 +261,10 @@ func ground_y(x: float, z: float) -> float:
 
 func _spawn(u: CombatUnit, team: CombatUnit.Team, kind: String, role: TroopMember.Role, at: Vector3, rng: RandomNumberGenerator, from: Variant = null) -> void:
 	u.setup(team, kind, role, self)
+	if team == CombatUnit.Team.ENEMY:
+		u.max_hp *= enemy_hp_mult
+		u.hp = u.max_hp
+		u.damage *= enemy_damage_mult
 	_unit_root.add_child(u)
 	var j := 0.3 if personal_space <= 0.0 else 0.0   # spaced spawns come placed already
 	u.global_position = at + Vector3(rng.randf_range(-j, j), 0, rng.randf_range(-j, j))

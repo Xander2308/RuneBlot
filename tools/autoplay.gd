@@ -12,6 +12,8 @@ var issues := {}
 var fight_log: Array = []
 var _fight_t0 := 0.0
 var _fight_name := ""
+var _min_troop := 99
+var no_odin := false
 var _last_pos := Vector3.ZERO
 var _still := 0.0
 var _far_t := 0.0
@@ -33,6 +35,7 @@ func note(kind: String, text: String) -> void:
 
 func _go() -> void:
 	shots = "shots" in OS.get_cmdline_user_args()
+	no_odin = "no_odin" in OS.get_cmdline_user_args()
 	if shots:
 		Engine.max_physics_steps_per_frame = 40
 		DirAccess.make_dir_recursive_absolute("res://build/auto")
@@ -65,8 +68,9 @@ func _go() -> void:
 			_play_fight()
 			continue
 		if _fight_name != "":
-			fight_log.append("%s: %.0fs" % [_fight_name, t - _fight_t0])
+			fight_log.append("%s: %.0fs, troop down to %d/8" % [_fight_name, t - _fight_t0, _min_troop])
 			_fight_name = ""
+			_min_troop = 99
 		_walk(dt)
 		if t - last_report > 30.0:
 			last_report = t
@@ -155,6 +159,9 @@ func _play_fight() -> void:
 	if _fight_name == "":
 		_fight_name = "big" if s._big else IslandLayout.AMBUSHES[s._ambush][0]
 		_fight_t0 = t
+	_min_troop = mini(_min_troop, b.living(CombatUnit.Team.TROOP).size())
+	if b.is_over and b.living(CombatUnit.Team.TROOP).is_empty() and not issues.has("defeats_" + _fight_name):
+		note("defeats_" + _fight_name, "the troop fell")
 	if t - _fight_t0 > 120.0:
 		note("fight_too_long", "%s still running after 120 s (%d vs %d)" % [_fight_name, b.living(CombatUnit.Team.TROOP).size(), b.living(CombatUnit.Team.ENEMY).size()])
 		for u in b.living(CombatUnit.Team.ENEMY):
@@ -166,7 +173,7 @@ func _play_fight() -> void:
 			if not _near_walkable(p):
 				note("unit_off_ground", "%s at %s" % [u.kind, p.snapped(Vector3.ONE * 0.1)])
 	# Odin like a sensible player
-	if b.odin and b.odin.state == OdinMode.State.IDLE and b.started and not b.is_over:
+	if not no_odin and b.odin and b.odin.state == OdinMode.State.IDLE and b.started and not b.is_over:
 		var want := -1
 		var bz := b.berserker
 		if bz and bz.alive and bz.windup_left >= 0.0 and b.odin.usable(OdinMode.BLITZ):

@@ -52,11 +52,11 @@ const PATHS := [
 ## Ambushes (each happens once): [name, position, optional detour?]
 ## [name, trigger point, detour?, enemies, berserker?]
 const AMBUSHES := [
-	["Waldrand", Vector3(-22, 0, 35), false, ["grunt", "grunt", "grunt", "enemy_archer"], false],
-	["Weide", Vector3(-8, 0, -50), true, ["grunt", "grunt", "enemy_archer", "enemy_archer"], false],
-	["Tor", Vector3(26, 0, 7), false, ["grunt", "grunt", "grunt", "enemy_archer"], true],
-	["Steg", Vector3(37.6, 0, -25.7), true, ["grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], false],
-	["Südweiden", Vector3(28, 0, 36), true, ["grunt", "grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], false],
+	["Waldrand", Vector3(-22, 0, 35), false, ["grunt", "grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], false],
+	["Weide", Vector3(-8, 0, -50), true, ["grunt", "grunt", "grunt", "enemy_archer", "enemy_archer", "enemy_archer"], false],
+	["Tor", Vector3(26, 0, 7), false, ["grunt", "grunt", "grunt", "grunt", "enemy_archer"], true],
+	["Steg", Vector3(37.6, 0, -25.7), true, ["grunt", "grunt", "grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], false],
+	["Südweiden", Vector3(28, 0, 36), true, ["grunt", "grunt", "grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], false],
 ]
 ## The big fight in the arena: wave 1 waits in the mud, wave 2 (with the berserker) storms in
 ## through the palisade gate once wave 1 is down to WAVE_AT fighters.

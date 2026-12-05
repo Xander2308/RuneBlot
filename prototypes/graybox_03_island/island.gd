@@ -10,6 +10,10 @@ const AFTER_FIGHT := 2.5   ## s the victory / defeat banner stays before the isl
 const LOOT_GUNST := 5.0    ## a loot bundle also holds a little Gunst
 const PICKUP := 1.6        ## m
 const FIGHT_ZOOM := 0.0    ## the battle close-up (the benchmark framing)
+const ENEMY_HP := 1.1      ## raiders are tougher than on the Graybox-2 field: an ambush must cost something
+const ENEMY_DAMAGE := 1.4
+const STRAGGLER := 14.0     ## m: a follower this far behind for STRAGGLER_TIME s – the troop regroups by itself
+const STRAGGLER_TIME := 3.0
 const SPREAD := 1.7        ## the walking formation opens up to fighting distance
 const GAP := 1.6           ## m between two fighters when a fight begins
 const ENEMY_GAP := 2.2
@@ -37,6 +41,7 @@ var _loot_gunst := LOOT_GUNST
 var _big := false
 var _fight_base_zoom := 0.0
 var _markers_on := false
+var _far_t := 0.0
 var _ambush := -1
 var _fight_start := Vector3.ZERO
 var _after := -1.0
@@ -168,6 +173,13 @@ func _process(delta: float) -> void:
 				_after_fight()
 		return
 	var lp := troop.leader.global_position
+	var far := 0.0
+	for m in troop.members():
+		far = maxf(far, m.global_position.distance_to(lp))
+	_far_t = _far_t + delta if far > STRAGGLER else 0.0
+	if _far_t > STRAGGLER_TIME and not troop.is_regrouping():   # nobody stays stuck behind a corner
+		troop.regroup()
+		_far_t = 0.0
 	for k in IslandLayout.AMBUSHES.size():
 		var a: Array = IslandLayout.AMBUSHES[k]
 		var p: Vector3 = a[1]
@@ -295,6 +307,8 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	battle.waves = waves
 	battle.personal_space = PERSONAL_SPACE
 	battle.mechanics = true
+	battle.enemy_hp_mult = ENEMY_HP
+	battle.enemy_damage_mult = ENEMY_DAMAGE
 	battle.gunst_start = run_gunst
 	battle.ground = layout.walk_height
 	add_child(battle)
