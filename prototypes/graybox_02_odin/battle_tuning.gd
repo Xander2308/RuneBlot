@@ -47,7 +47,9 @@ static var galdr_time := 4.0        ## s enemies in the circle stay weakened
 static var galdr_cut := 0.35        ## share of their damage the galdr takes away
 static var pack_bonus := 0.25       ## raiders: extra damage when three of them press one target
 static var pack_radius := 2.5
-static var opening_volley := 3.0    ## s at the start our archers shoot twice as fast
+static var opening_volley := 3.0
+static var charge_push := 1.2       ## m the warriors' opening blow throws an enemy back (Eberrüssel)
+static var charge_stun := 0.5    ## s at the start our archers shoot twice as fast
 
 static func min_cost() -> float:
 	return minf(cost_roots, minf(cost_blitz, cost_valkyrie))

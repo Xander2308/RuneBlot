@@ -53,6 +53,7 @@ var _punch := 0.0
 var shield_wall := false   ## Skjaldborg: next to another shield
 var dedicated := false
 var weakened_until := -1.0   ## galdr: blunted blades
+var charged := false         ## Eberrüssel: the opening blow of a warrior is spent
 var odin_mark: Node3D        ## gold rune over the head of the enemy the Jarl dedicated
 var wall_link: Node3D        ## gold band on the ground to the shield next to it (Skjaldborg)     ## the Jarl's spear: this enemy is Odin's
 var form_to := Vector3.INF   ## place to walk to before the fight begins
@@ -537,6 +538,12 @@ func _land_hit() -> void:
 				t.take_damage(damage, self if is_instance_valid(self) else null))
 		return
 	t.take_damage(damage, self)
+	if battle.mechanics and not charged and team == Team.TROOP and kind in ["warrior", "leader"] and t.alive:
+		charged = true   # Eberrüssel: the opening blow throws the enemy back and staggers it
+		var push := (t.pos2() - pos2()).normalized() * BattleTuning.charge_push
+		t.move_and_collide(Vector3(push.x, 0, push.y))   # not through rocks or palisades
+		t.apply_stun(BattleTuning.charge_stun)
+		battle.impact.emit(0.2)
 	if attack_range > 3.0:
 		battle.show_shot(self, t)
 

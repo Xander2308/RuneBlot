@@ -63,7 +63,7 @@ const AMBUSHES := [
 const BIG_FIGHT_TRIGGER := 9.0
 const BIG_WAVES := [
 	{"enemies": ["grunt", "grunt", "grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], "berserker": false},
-	{"enemies": ["grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], "berserker": true},
+	{"enemies": ["grunt", "grunt", "enemy_archer", "enemy_archer"], "berserker": true},
 ]
 const WAVE_AT := 2
 ## The palisade gate on the battle plateau's east side (shut until the big fight is won).

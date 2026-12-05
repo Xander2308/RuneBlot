@@ -176,3 +176,22 @@ func test_lasting_states_are_shown_as_marks_not_text() -> void:
 	assert_eq(foe._status_text(), "", "Odin's mark is a rune, not a label")
 	assert_true(foe.odin_mark != null and foe.odin_mark.visible, "the dedicated enemy carries Odin's rune")
 	b.queue_free()
+
+func test_warriors_open_with_a_boar_snout_charge() -> void:
+	var b := _battle([["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, 0)]], [["grunt", Vector3(1.0, 0, 0)]])
+	await _frames(2)
+	var w: CombatUnit = _unit(b, "warrior")[0]
+	var g: CombatUnit = b.living(CombatUnit.Team.ENEMY)[0]
+	w.charged = false   # it may already have struck during the first frames
+	g.stunned_until = -1.0
+	var before := g.pos2()
+	w._hit_target = g
+	w._land_hit()
+	assert_true(g.pos2().distance_to(before) >= 0.8, "the first blow throws the enemy back (%.2f m)" % g.pos2().distance_to(before))
+	assert_true(g.is_stunned(), "and staggers it")
+	var p2 := g.pos2()
+	g.stunned_until = -1.0
+	w._hit_target = g
+	w._land_hit()
+	assert_true(g.pos2().distance_to(p2) < 0.1, "only the opening blow does that")
+	b.queue_free()

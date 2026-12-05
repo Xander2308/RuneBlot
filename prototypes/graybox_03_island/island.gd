@@ -12,6 +12,8 @@ const PICKUP := 1.6        ## m
 const FIGHT_ZOOM := 0.0    ## the battle close-up (the benchmark framing)
 const ENEMY_HP := 1.1      ## raiders are tougher than on the Graybox-2 field: an ambush must cost something
 const ENEMY_DAMAGE := 1.25
+const BIG_ENEMY_HP := 1.0
+const BIG_ENEMY_DAMAGE := 1.1
 const STRAGGLER := 14.0     ## m: a follower this far behind for STRAGGLER_TIME s – the troop regroups by itself
 const STRAGGLER_TIME := 3.0
 const LOST_TIME := 9.0
@@ -356,8 +358,8 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	battle.waves = waves
 	battle.personal_space = PERSONAL_SPACE
 	battle.mechanics = true
-	battle.enemy_hp_mult = ENEMY_HP
-	battle.enemy_damage_mult = ENEMY_DAMAGE
+	battle.enemy_hp_mult = BIG_ENEMY_HP if _big else ENEMY_HP   # the big fight has numbers on its side already
+	battle.enemy_damage_mult = BIG_ENEMY_DAMAGE if _big else ENEMY_DAMAGE
 	battle.gunst_start = run_gunst
 	battle.ground = layout.walk_height
 	add_child(battle)
