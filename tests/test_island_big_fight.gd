@@ -100,3 +100,22 @@ func test_defeat_restarts_the_big_fight_from_wave_one() -> void:
 	assert_eq(s.battle.living(CombatUnit.Team.ENEMY).size(), (w0.enemies as Array).size(), "back to wave 1")
 	assert_false(s.world.gate_open, "the gate stays shut")
 	s.queue_free()
+
+func test_wave_one_waits_visibly_at_the_fires_before_the_fight() -> void:
+	var s := await _scene()
+	await _frames(3)
+	var w0: Dictionary = IslandLayout.BIG_WAVES[0]
+	assert_eq(s.arena_waiting.size(), (w0.enemies as Array).size(), "wave 1 already stands in the arena")
+	var spots: Array = []
+	for w in s.arena_waiting:
+		var p: Vector3 = w.global_position
+		spots.append(Vector2(p.x, p.z))
+		assert_true(Vector2(p.x, p.z).distance_to(Vector2(IslandLayout.BIG_FIGHT.x, IslandLayout.BIG_FIGHT.z)) < 12.0, "waiting inside the arena %s" % p)
+	await _arrive(s)
+	assert_true(s.arena_waiting.is_empty(), "the waiting figures become the fighters")
+	for e in s.battle.living(CombatUnit.Team.ENEMY):
+		var best := INF
+		for q in spots:
+			best = minf(best, e.pos2().distance_to(q))
+		assert_true(best < 3.0, "a fighter starts where a waiting raider stood (%.1f m)" % best)
+	s.queue_free()

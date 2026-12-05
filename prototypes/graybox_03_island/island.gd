@@ -42,6 +42,9 @@ var _big := false
 var _fight_base_zoom := 0.0
 var _markers_on := false
 var _far_t := 0.0
+var arena_waiting: Array[Node3D] = []   ## wave 1 of the big fight, idling at the fires until you come
+var _wave0_spots: Array[Vector3] = []
+const ARENA_ENTRY := Vector3(-3, 0, 14)   ## where the path comes down into the arena
 var _ambush := -1
 var _fight_start := Vector3.ZERO
 var _after := -1.0
@@ -144,6 +147,29 @@ func toast(text: String) -> void:
 	_toast.text = text
 	_toast_t = 3.5
 
+## Wave 1 stands in the arena from the start: rows facing the path down from the forest.
+func _place_arena_waiting() -> void:
+	var bf := IslandLayout.BIG_FIGHT
+	var to := Vector3(bf.x - ARENA_ENTRY.x, 0, bf.z - ARENA_ENTRY.z).normalized()
+	var w0: Dictionary = IslandLayout.BIG_WAVES[0]
+	_wave0_spots = formation_spots(bf + to * 4.0, to, (w0.enemies as Array).size() + (1 if w0.berserker else 0), bf)
+	for i in (w0.enemies as Array).size():
+		var kind: String = w0.enemies[i]
+		var m := CharFactory.make(CombatUnit.MODEL_FOR.get(kind, "saxon"))
+		m.scale = Vector3.ONE * float(CombatUnit.MODEL_SCALE.get(kind, 1.45))
+		var mat := LookMaterials.facet(Color(0.86, 0.78, 0.76), Color(0.95, 0.5, 0.35), 0.28, 0.5)
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			for si in (mi as MeshInstance3D).mesh.get_surface_count():
+				(mi as MeshInstance3D).set_surface_override_material(si, mat)
+		add_child(m)
+		var p := _wave0_spots[i]
+		m.global_position = Vector3(p.x, layout.walk_height(p.x, p.z), p.z)
+		m.rotation.y = atan2(-to.x, -to.z) + randf_range(-0.4, 0.4)   # looking up the path (models face +Z)
+		var ap: AnimationPlayer = m.get_node("Anim")
+		ap.play("idle")
+		ap.seek(randf() * 2.0, true)
+		arena_waiting.append(m)
+
 func _spawn_troop(at: Vector3) -> void:
 	troop = Troop.new()
 	add_child(troop)
@@ -151,6 +177,13 @@ func _spawn_troop(at: Vector3) -> void:
 	skin = TroopSkin.new()
 	add_child(skin)
 	skin.setup(troop, layout)
+
+var _placed_waiting := false
+
+func _physics_process(_delta: float) -> void:
+	if not _placed_waiting:   # needs the blockers in the physics world (formation spots avoid them)
+		_placed_waiting = true
+		_place_arena_waiting()
 
 func _process(delta: float) -> void:
 	_toast_t -= delta
@@ -225,7 +258,10 @@ func _start_big_fight() -> void:
 	var to := Vector3(bf.x - lp.x, 0, bf.z - lp.z).normalized()
 	var w0: Dictionary = IslandLayout.BIG_WAVES[0]
 	var w1: Dictionary = IslandLayout.BIG_WAVES[1]
-	var s0 := formation_spots(bf + to * 4.0, to, (w0.enemies as Array).size() + (1 if w0.berserker else 0), bf)
+	var s0: Array[Vector3] = _wave0_spots if not _wave0_spots.is_empty() else formation_spots(bf + to * 4.0, to, (w0.enemies as Array).size() + (1 if w0.berserker else 0), bf)
+	for w in arena_waiting:   # the waiting raiders become the fighters
+		w.queue_free()
+	arena_waiting.clear()
 	var g: Vector3 = (IslandLayout.GATE[0] + IslandLayout.GATE[1]) / 2.0
 	var into := Vector3(bf.x - g.x, 0, bf.z - g.z).normalized()
 	var s1 := formation_spots(g + into * 2.6, into, (w1.enemies as Array).size() + (1 if w1.berserker else 0), bf)
