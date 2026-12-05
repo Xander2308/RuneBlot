@@ -1,8 +1,8 @@
 extends Node3D
 ## Graybox 3 – Level 1 island. The Graybox-1 troop walks from the village on the left to the village
 ## on the right. Step 2: each ambush is a real Graybox-2 fight on the spot (Odin: Space, 1/2/3), at
-## dusk; a victory leaves a loot bundle, Gunst carries on to the next fight. The big fight is still
-## only marked. Keys as Graybox 1 (WASD, 1/2/3, F, R); mouse wheel or +/- zoom; Esc menu.
+## dusk; a victory leaves a loot bundle, Gunst carries on to the next fight. Step 3: the big fight
+## in the arena (two waves, the berserker through the gate) opens the gate east. Keys as Graybox 1 (WASD, 1/2/3, F, R); mouse wheel or +/- zoom; Esc menu.
 
 const KIND_FOR := {TroopMember.Role.LEADER: "leader", TroopMember.Role.SHIELD: "shield", TroopMember.Role.WARRIOR: "warrior",
 	TroopMember.Role.ARCHER: "archer", TroopMember.Role.MAGE: "mage"}
@@ -10,6 +10,9 @@ const AFTER_FIGHT := 2.5   ## s the victory / defeat banner stays before the isl
 const LOOT_GUNST := 5.0    ## a loot bundle also holds a little Gunst
 const PICKUP := 1.6        ## m
 const FIGHT_ZOOM := 0.0    ## the battle close-up (the benchmark framing)
+const BIG_ZOOM := 0.12     ## a little wider: the whole arena fight
+const BIG_LOOT := 2        ## bag pieces from the big fight
+const BIG_GUNST := 15.0
 
 var layout: IslandLayout
 var world: IslandWorld
@@ -25,7 +28,9 @@ var battle: Battle            ## the running ambush fight, null while walking
 var run_gunst := BattleTuning.gunst_start
 var loot: Array[String] = []
 var loot_drop: Node3D
-var _loot_item := ""
+var _loot_items: Array[String] = []
+var _loot_gunst := LOOT_GUNST
+var _big := false
 var _ambush := -1
 var _after := -1.0
 var _won := false
@@ -129,9 +134,10 @@ func _process(delta: float) -> void:
 	if loot_drop != null and Vector2(lp.x, lp.z).distance_to(Vector2(loot_drop.global_position.x, loot_drop.global_position.z)) < PICKUP:
 		_pick_up()
 	var bf := IslandLayout.BIG_FIGHT
-	if not _seen.has("big") and Vector2(lp.x, lp.z).distance_to(Vector2(bf.x, bf.z)) < 7.0:
-		_seen["big"] = true
-		toast("Der große Kampf\n(kommt in Schritt 3)")
+	if not _seen.has("big") and Vector2(lp.x, lp.z).distance_to(Vector2(bf.x, bf.z)) < IslandLayout.BIG_FIGHT_TRIGGER:
+		_seen["big"] = true   # once; a defeat restarts it on the spot
+		_start_big_fight()
+		return
 	var g := IslandLayout.GOAL
 	if not _arrived and Vector2(lp.x, lp.z).distance_to(Vector2(g.x, g.z)) < 4.0:
 		_arrived = true
@@ -143,6 +149,61 @@ func _start_ambush(k: int) -> void:
 	var a: Array = IslandLayout.AMBUSHES[k]
 	_ambush = k
 	var lp := troop.leader.global_position
+	var spots := ambush_spots(Vector3(lp.x, 0, lp.z), (a[3] as Array).size() + (1 if a[4] else 0))
+	var enemy_spec: Array = []
+	for i in (a[3] as Array).size():
+		enemy_spec.append([a[3][i], spots[i]])
+	_big = false
+	_begin_fight(11 + k, enemy_spec, spots[spots.size() - 1] if a[4] else null, [], FIGHT_ZOOM)
+	world.clear_marker(a[0])
+	toast("Hinterhalt · %s!" % a[0])
+
+## The big fight: wave 1 lined up on the far side of the arena, wave 2 with the berserker
+## breaking in through the palisade gate.
+func _start_big_fight() -> void:
+	var bf := IslandLayout.BIG_FIGHT
+	var lp := troop.leader.global_position
+	var to := Vector3(bf.x - lp.x, 0, bf.z - lp.z).normalized()
+	var w0: Dictionary = IslandLayout.BIG_WAVES[0]
+	var w1: Dictionary = IslandLayout.BIG_WAVES[1]
+	var s0 := formation_spots(bf + to * 4.0, to, (w0.enemies as Array).size() + (1 if w0.berserker else 0), bf)
+	var g: Vector3 = (IslandLayout.GATE[0] + IslandLayout.GATE[1]) / 2.0
+	var into := Vector3(bf.x - g.x, 0, bf.z - g.z).normalized()
+	var s1 := formation_spots(g + into * 3.0, into, (w1.enemies as Array).size() + (1 if w1.berserker else 0), bf)
+	var spec0: Array = []
+	for i in (w0.enemies as Array).size():
+		spec0.append([w0.enemies[i], s0[i]])
+	var spec1: Array = []
+	for i in (w1.enemies as Array).size():
+		spec1.append([w1.enemies[i], s1[i]])
+	_big = true
+	_begin_fight(5, spec0, s0[s0.size() - 1] if w0.berserker else null, [[spec1, s1[s1.size() - 1] if w1.berserker else null]], BIG_ZOOM)
+	battle.wave_at = IslandLayout.WAVE_AT
+	battle.wave_started.connect(func(_n):
+		world.swing_gate(true)
+		toast("Das Tor bricht auf · der Berserker kommt!"))
+	world.clear_marker("big")
+	toast("Der große Kampf")
+
+## Rows facing `facing` (the troop's direction), centred on `centre`, each spot reachable from `from`.
+func formation_spots(centre: Vector3, facing: Vector3, count: int, from: Vector3) -> Array[Vector3]:
+	var side := Vector3(-facing.z, 0, facing.x)
+	var out: Array[Vector3] = []
+	var row := 0
+	while out.size() < count and row < 8:
+		var per := mini(4, count - out.size())
+		for i in per:
+			var p := centre + side * ((i - (per - 1) / 2.0) * 1.7) + facing * (row * 1.6) + Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
+			var tries := 0
+			while not stands_with(from, p, true) and tries < 30:
+				p = centre + Vector3(_rng.randf_range(-4, 4), 0, _rng.randf_range(-4, 4))
+				tries += 1
+			out.append(p)
+		row += 1
+	return out
+
+func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Array, zoom: float) -> void:
+	var lp := troop.leader.global_position
 	var lead := Vector3(lp.x, 0, lp.z)
 	var troop_spec: Array = [["leader", TroopMember.Role.LEADER, lead]]
 	var placed: Array[Vector3] = [lead]
@@ -152,18 +213,15 @@ func _start_ambush(k: int) -> void:
 			p = _spot_near(lead, placed)
 		placed.append(p)
 		troop_spec.append([KIND_FOR[m.role], m.role, p])
-	var spots := ambush_spots(Vector3(lp.x, 0, lp.z), (a[3] as Array).size() + (1 if a[4] else 0))
-	var enemy_spec: Array = []
-	for i in (a[3] as Array).size():
-		enemy_spec.append([a[3][i], spots[i]])
 	battle = Battle.new()
 	battle.standalone = false
 	battle.with_ui = true
-	battle.seed = 11 + k
+	battle.seed = seed
 	battle.start_delay = 1.2
 	battle.troop_spec = troop_spec
 	battle.enemy_spec = enemy_spec
-	battle.berserker_at = spots[spots.size() - 1] if a[4] else null
+	battle.berserker_at = berserker_at
+	battle.waves = waves
 	battle.gunst_start = run_gunst
 	battle.ground = layout.walk_height
 	add_child(battle)
@@ -174,12 +232,10 @@ func _start_ambush(k: int) -> void:
 	_fight_mark.global_position = battle.fight_centre()
 	cam.target = _fight_mark
 	_walk_zoom = cam.zoom
-	cam.zoom = FIGHT_ZOOM
+	cam.zoom = zoom
 	world.set_dusk(true)
-	world.clear_marker(a[0])
 	if loot_drop != null:   # an unclaimed bundle would sit in the middle of the next fight
 		_pick_up()
-	toast("Hinterhalt · %s!" % a[0])
 
 ## Where the enemies break out: an arc of walkable ground on the troop's terrace, 7–10 m away,
 ## each spot reachable in a straight line (no cliff or blocker between). Last spot: the arc's middle.
@@ -261,7 +317,9 @@ func _on_fight_ended(victory: bool) -> void:
 func _after_fight() -> void:
 	if not _won:   # defeat: the troop gets up, the same ambush comes again
 		battle.full_restart()
-		toast("Niederlage · der Hinterhalt beginnt von vorn")
+		if _big:
+			world.swing_gate(false)
+		toast("Niederlage · %s beginnt von vorn" % ("der große Kampf" if _big else "der Hinterhalt"))
 		return
 	run_gunst = battle.gunst.value
 	var leader_pos := Vector3.ZERO
@@ -291,9 +349,13 @@ func _after_fight() -> void:
 	cam.target = troop.leader
 	cam.zoom = _walk_zoom
 	world.set_dusk(false)
-	_drop_loot(centre)
+	if _big:
+		world.open_gate()
+	_drop_loot(centre, BIG_LOOT if _big else 1, BIG_GUNST if _big else LOOT_GUNST)
+	if _big:
+		toast("Sieg · das Tor nach Osten ist offen")
 
-func _drop_loot(at: Vector3) -> void:
+func _drop_loot(at: Vector3, pieces: int, gunst: float) -> void:
 	var lead := troop.leader.global_position
 	var p := at
 	if not stands_with(Vector3(lead.x, 0, lead.z), Vector3(p.x, 0, p.z)):
@@ -304,16 +366,19 @@ func _drop_loot(at: Vector3) -> void:
 		var q := Vector3(lead.x + dir.x * (PICKUP + 1.2), 0, lead.z + dir.y * (PICKUP + 1.2))
 		if stands_with(Vector3(lead.x, 0, lead.z), q):
 			p = q
-	_loot_item = IslandLayout.LOOT[_rng.randi() % IslandLayout.LOOT.size()]
+	_loot_items.clear()
+	for i in pieces:
+		_loot_items.append(IslandLayout.LOOT[_rng.randi() % IslandLayout.LOOT.size()])
+	_loot_gunst = gunst
 	loot_drop = IslandWorld.loot_bundle()
 	add_child(loot_drop)
 	loot_drop.global_position = Vector3(p.x, layout.walk_height(p.x, p.z), p.z)
 	toast("Sieg · Beute liegt bereit")
 
 func _pick_up() -> void:
-	loot.append(_loot_item)
-	run_gunst = minf(Gunst.MAX, run_gunst + LOOT_GUNST)
-	toast("Beute: %s · +%d Gunst" % [_loot_item, roundi(LOOT_GUNST)])
+	loot.append_array(_loot_items)
+	run_gunst = minf(Gunst.MAX, run_gunst + _loot_gunst)
+	toast("Beute: %s · +%d Gunst" % [", ".join(_loot_items), roundi(_loot_gunst)])
 	loot_drop.queue_free()
 	loot_drop = null
 

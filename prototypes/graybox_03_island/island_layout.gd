@@ -58,6 +58,17 @@ const AMBUSHES := [
 	["Steg", Vector3(37.6, 0, -25.7), true, ["grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], false],
 	["Südweiden", Vector3(28, 0, 36), true, ["grunt", "grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], false],
 ]
+## The big fight in the arena: wave 1 waits in the mud, wave 2 (with the berserker) storms in
+## through the palisade gate once wave 1 is down to WAVE_AT fighters.
+const BIG_FIGHT_TRIGGER := 9.0
+const BIG_WAVES := [
+	{"enemies": ["grunt", "grunt", "grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], "berserker": false},
+	{"enemies": ["grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], "berserker": true},
+]
+const WAVE_AT := 2
+## The palisade gate on the battle plateau's east side (shut until the big fight is won).
+const GATE := [Vector3(14.5, 0, 1.5), Vector3(14.5, 0, 10.5)]
+
 ## Bag pieces an ambush can drop (they take effect once the bag becomes a deck – design decision 1).
 const LOOT := ["Würfel (W8)", "Knochen", "Münze", "Runentafel", "Wolfszahn"]
 

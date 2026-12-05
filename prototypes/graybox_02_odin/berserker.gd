@@ -26,7 +26,7 @@ func setup(t: Team, k: String, r: TroopMember.Role, b: Battle) -> void:
 	_disc.mesh = cm
 	_disc.position.y = 0.03
 	_disc.visible = false
-	add_child(_disc)
+	_visual.add_child(_disc)   # lifted with the figure on uneven ground
 	_next_windup = BattleTuning.berserker_interval * 0.6
 
 func _base_color() -> Color:

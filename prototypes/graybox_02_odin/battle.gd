@@ -3,6 +3,7 @@ extends Node3D
 ## Graybox 2 – Odin-Moment. Fixed battlefield, auto-battle, Gunst, Odin mode.
 
 signal ended(victory: bool)
+signal wave_started(n: int)
 
 const TROOP := [
 	["leader", TroopMember.Role.LEADER, Vector3(-7, 0, 0)],
@@ -37,6 +38,11 @@ var enemy_spec: Array = ENEMIES
 var berserker_at: Variant = Vector3(8.5, 0, 0)  ## null: no berserker
 var gunst_start := -1.0  ## < 0: BattleTuning.gunst_start
 var ground: Callable  ## (x, z) -> height of the ground figures stand on; empty: flat at 0
+## Reinforcements: [[enemy_spec, berserker_at or null], …]; the next one comes when the enemies
+## are down to wave_at fighters. The fight is only won when every wave is beaten.
+var waves: Array = []
+var wave_at := 2
+var wave := 0
 
 var world_speed := 1.0
 var clock := 0.0
@@ -155,6 +161,7 @@ func restart() -> void:
 	_since_ready = 0.0
 	gunst = Gunst.new()
 	gunst.value = BattleTuning.gunst_start if gunst_start < 0.0 else gunst_start
+	wave = 0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	for t in troop_spec:
@@ -167,6 +174,31 @@ func restart() -> void:
 		berserker = Berserker.new()
 		_spawn(berserker, CombatUnit.Team.ENEMY, "berserker", TroopMember.Role.WARRIOR, berserker_at, rng)
 	_face_each_other()
+
+func _spawn_wave(w: Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 31 + wave
+	var fresh: Array[CombatUnit] = []
+	for e in w[0]:
+		var r: TroopMember.Role = TroopMember.Role.ARCHER if e[0] == "enemy_archer" else TroopMember.Role.WARRIOR
+		var u := CombatUnit.new()
+		_spawn(u, CombatUnit.Team.ENEMY, e[0], r, e[1], rng)
+		fresh.append(u)
+	if w[1] != null:
+		var bz := Berserker.new()
+		_spawn(bz, CombatUnit.Team.ENEMY, "berserker", TroopMember.Role.WARRIOR, w[1], rng)
+		bz._next_windup = clock + BattleTuning.berserker_interval * 0.6   # his clock starts when he arrives
+		berserker = bz
+		fresh.append(bz)
+	var mid := Vector3.ZERO
+	var n := 0
+	for u in living(CombatUnit.Team.TROOP):
+		mid += u.global_position
+		n += 1
+	mid /= maxi(n, 1)
+	for u in fresh:   # they come in looking at the troop
+		var d := mid - u.global_position
+		u.rotation.y = atan2(-d.x, -d.z)
 
 ## Both sides turn toward the other side's middle (the Graybox-2 field: troop looks +x, enemies −x).
 func _face_each_other() -> void:
@@ -221,6 +253,11 @@ func _physics_process(delta: float) -> void:
 		clock += delta * world_speed
 		var troop_alive := living(CombatUnit.Team.TROOP).size()
 		var enemy_alive := living(CombatUnit.Team.ENEMY).size()
+		if troop_alive > 0 and wave < waves.size() and enemy_alive <= wave_at:
+			_spawn_wave(waves[wave])
+			wave += 1
+			wave_started.emit(wave)
+			enemy_alive = living(CombatUnit.Team.ENEMY).size()
 		if troop_alive == 0 or enemy_alive == 0:
 			is_over = true
 			ended.emit(enemy_alive == 0)

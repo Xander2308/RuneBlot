@@ -282,6 +282,7 @@ func build(l: IslandLayout) -> void:
 	_ships()
 	_markers()
 	bake_nav()
+	_gate()   # after the bake: the navmesh keeps the way through, the collider shuts it until the gate opens
 
 # ================================================================ light
 
@@ -680,6 +681,70 @@ func _bridge(st: SurfaceTool, r: int, a: Vector3, b: Vector3, w: float, railed: 
 
 
 # ================================================================ palisade, villages, pastures
+
+## The palisade gate: two leaves of sharpened stakes between heavy posts under a lintel.
+var gate_open := false
+var _gate_body: StaticBody3D
+var _gate_leaves: Array[Node3D] = []
+
+func _gate() -> void:
+	var a: Vector3 = IslandLayout.GATE[0]
+	var b: Vector3 = IslandLayout.GATE[1]
+	var ya := layout.height(a.x, a.z)
+	var yb := layout.height(b.x, b.z)
+	var frame := SurfaceTool.new()
+	frame.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for q in [Vector3(a.x, ya, a.z), Vector3(b.x, yb, b.z)]:
+		_beam(frame, q - Vector3(0, 0.5, 0), q + Vector3(0, 4.1, 0), 0.62, 0.62, C_WOOD_DK)
+	var top := maxf(ya, yb) + 3.7
+	_beam(frame, Vector3(a.x, top, a.z - 0.6), Vector3(b.x, top, b.z + 0.6), 0.5, 0.55, C_WOOD_DK)
+	_mesh(frame, true)
+	for k in 2:
+		var hinge: Vector3 = [a, b][k]
+		var pivot := Node3D.new()
+		pivot.position = Vector3(hinge.x, [ya, yb][k], hinge.z)
+		add_child(pivot)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var dir := 1.0 if k == 0 else -1.0   # leaf runs from its hinge toward the middle
+		var half := (b.z - a.z) / 2.0
+		var n := int(half / 0.45)
+		for i in n:
+			var z := dir * (0.35 + i * (half - 0.4) / n)
+			var h := 2.9 + _rng.randf_range(-0.2, 0.25)
+			_beam(st, Vector3(0, -0.1, z), Vector3(0, h, z), 0.4, 0.42, _vary(C_WOOD, 0.1))
+			_tri(st, Vector3(-0.21, h, z), Vector3(0.21, h, z), Vector3(0, h + 0.45, z), C_WOOD_DK, Vector3(0, 0.3, 1))
+		for y in [0.7, 2.1]:   # cross boards on the outside
+			_beam(st, Vector3(0.28, y, dir * 0.2), Vector3(0.28, y, dir * (half - 0.05)), 0.3, 0.16, C_WOOD_DK)
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = _flat_mat
+		pivot.add_child(mi)
+		_gate_leaves.append(pivot)
+	_gate_body = StaticBody3D.new()
+	_gate_body.collision_layer = 1
+	_gate_body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.8, 4.0, b.z - a.z)
+	cs.shape = bs
+	_gate_body.add_child(cs)
+	_gate_body.position = Vector3(a.x, maxf(ya, yb) + 1.5, (a.z + b.z) / 2.0)
+	add_child(_gate_body)
+
+## Only the leaves (wave 2 bursts in); the way stays shut until open_gate().
+func swing_gate(open: bool) -> void:
+	for k in _gate_leaves.size():   # both leaves swing outward, to the east
+		var tw := create_tween()
+		var to := (1.35 if k == 0 else -1.35) if open else 0.0
+		tw.tween_property(_gate_leaves[k], "rotation:y", to, 0.9 if open else 0.01).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func open_gate() -> void:
+	if gate_open:
+		return
+	gate_open = true
+	swing_gate(true)
+	_gate_body.queue_free()
 
 func _palisade() -> void:
 	var st := SurfaceTool.new()
@@ -1118,7 +1183,7 @@ func _ships() -> void:
 func _markers() -> void:
 	for a in IslandLayout.AMBUSHES:
 		markers[a[0]] = _marker(a[1], ("Hinterhalt · " + a[0]) + (" (Abstecher)" if a[2] else ""), Color(0.85, 0.2, 0.12), 3.0)
-	_marker(IslandLayout.BIG_FIGHT, "Großer Kampf", Color(0.95, 0.7, 0.2), 7.0)
+	markers["big"] = _marker(IslandLayout.BIG_FIGHT, "Großer Kampf", Color(0.95, 0.7, 0.2), 7.0)
 	_marker(IslandLayout.GOAL, "Ziel", UiArt.BONE, 3.0)
 
 func _marker(at: Vector3, text: String, col: Color, r: float) -> Array:
