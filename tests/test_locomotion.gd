@@ -75,3 +75,24 @@ func test_a_footfall_is_reported_twice_per_stride() -> void:
 			still += 1
 	assert_eq(still, 0, "standing still makes no footfalls")
 	m.queue_free()
+
+func test_running_warriors_keep_their_arms_at_the_ready() -> void:
+	# a run with a sword and shield is not a sprint: the arms stay near the ready pose, they do not flail
+	var m := CharFactory.make("warrior")
+	tree.root.add_child(m)
+	var lo := Locomotion.attach(m, "warrior", 1.0)
+	var sk: Skeleton3D = m.find_children("*", "Skeleton3D", true, false)[0]
+	var hand := sk.find_bone("mixamorig_RightHand")
+	var hips := sk.find_bone("mixamorig_Hips")
+	var lo_y := INF
+	var hi_y := -INF
+	for i in 240:
+		lo.update(4.4, 1.0 / 60.0)
+		lo.tree.advance(1.0 / 60.0)
+		if i > 90:
+			var y := sk.get_bone_global_pose(hand).origin.y - sk.get_bone_global_pose(hips).origin.y
+			lo_y = minf(lo_y, y)
+			hi_y = maxf(hi_y, y)
+	assert_true(lo.arms_weight() > 0.4, "the ready pose holds the arms while running (%.2f)" % lo.arms_weight())
+	assert_true(hi_y - lo_y < 0.35, "the sword hand swings less than a sprinter's (%.2f m)" % (hi_y - lo_y))
+	m.queue_free()

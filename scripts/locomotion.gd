@@ -22,6 +22,10 @@ var _phase := 0.0
 var step_landed := false   ## true for the frame in which a foot touches down (footstep sounds)
 ## Phase at which the left foot lands (the right one half a stride later), measured from the
 ## clips: 0.28 in the walk, 0.13 in the run.
+const ARM_BONES := ["mixamorig_LeftShoulder", "mixamorig_LeftArm", "mixamorig_LeftForeArm", "mixamorig_LeftHand",
+	"mixamorig_RightShoulder", "mixamorig_RightArm", "mixamorig_RightForeArm", "mixamorig_RightHand"]
+const ARMS_WALK := 0.35   ## how much of the ready pose the arms keep while walking
+const ARMS_RUN := 0.6     ## … and running
 const LAND_WALK := 0.28
 const LAND_RUN := 0.13
 var _speed := 0.0
@@ -60,7 +64,23 @@ static func attach(model: Node3D, kind: String, model_scale: float) -> Locomotio
 	bt.connect_node(&"idle_seek", 0, &"idle")
 	bt.connect_node(&"move", 0, &"idle_seek")
 	bt.connect_node(&"move", 1, &"gait")
-	bt.connect_node(&"output", 0, &"move")
+	# arms at the ready: in motion the arms lean on the (armed) idle pose, so a warrior carries
+	# sword and shield instead of pumping them like a sprinter; legs and torso keep the gait
+	var idle_arms := AnimationNodeAnimation.new()
+	idle_arms.animation = &"idle"
+	bt.add_node(&"idle_arms", idle_arms, Vector2(600, 300))
+	var arms := AnimationNodeBlend2.new()
+	arms.filter_enabled = true
+	var anim := ap.get_animation("walk")
+	for ti in anim.get_track_count():
+		var path := String(anim.track_get_path(ti))
+		for bone in ARM_BONES:
+			if path.ends_with(":" + bone):
+				arms.set_filter_path(anim.track_get_path(ti), true)
+	bt.add_node(&"arms", arms, Vector2(800, 150))
+	bt.connect_node(&"arms", 0, &"move")
+	bt.connect_node(&"arms", 1, &"idle_arms")
+	bt.connect_node(&"output", 0, &"arms")
 	var t := AnimationTree.new()
 	t.name = "Locomotion"
 	t.tree_root = bt
@@ -90,6 +110,7 @@ func update(speed: float, delta: float) -> void:
 				step_landed = true
 	tree.set("parameters/gait/blend_amount", w)
 	tree.set("parameters/move/blend_amount", m)
+	tree.set("parameters/arms/blend_amount", m * lerpf(ARMS_WALK, ARMS_RUN, w))
 	tree.set("parameters/walk_seek/seek_request", _phase * _walk_len)
 	tree.set("parameters/run_seek/seek_request", _phase * _run_len)
 
@@ -97,6 +118,9 @@ static func _crossed(a: float, b: float, c: float) -> bool:
 	if b >= a:
 		return a < c and c <= b
 	return c > a or c <= b   # wrapped past 1.0
+
+func arms_weight() -> float:
+	return float(tree.get("parameters/arms/blend_amount"))
 
 func blend_weights() -> Vector2:   ## (moving, run) – for tests
 	return Vector2(float(tree.get("parameters/move/blend_amount")), float(tree.get("parameters/gait/blend_amount")))
