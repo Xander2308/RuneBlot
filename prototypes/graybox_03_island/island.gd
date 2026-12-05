@@ -38,6 +38,7 @@ var _big := false
 var _fight_base_zoom := 0.0
 var _markers_on := false
 var _ambush := -1
+var _fight_start := Vector3.ZERO
 var _after := -1.0
 var _won := false
 var _walk_zoom := 0.18
@@ -248,9 +249,16 @@ func formation_spots(centre: Vector3, facing: Vector3, count: int, from: Vector3
 		row += 1
 	return out
 
+## A nav path joins a and b (not just the nearest reachable point).
+func _connected(a: Vector3, b: Vector3) -> bool:
+	var map := get_world_3d().navigation_map
+	var path := NavigationServer3D.map_get_path(map, a, b, true)
+	return path.size() > 1 and Vector2(path[path.size() - 1].x, path[path.size() - 1].z).distance_to(Vector2(b.x, b.z)) < 1.0
+
 func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Array, zoom: float) -> void:
 	var lp := troop.leader.global_position
 	var lead := Vector3(lp.x, 0, lp.z)
+	_fight_start = lead
 	var troop_spec: Array = [["leader", TroopMember.Role.LEADER, lead]]
 	var placed: Array[Vector3] = [lead]
 	var foe := Vector3.ZERO
@@ -549,10 +557,18 @@ func _after_fight() -> void:
 	var on_nav := NavigationServer3D.map_get_closest_point(map, Vector3(leader_pos.x, 0, leader_pos.z))
 	if Vector2(on_nav.x, on_nav.z).distance_to(Vector2(leader_pos.x, leader_pos.z)) > 0.5:
 		leader_pos = Vector3(on_nav.x, 0, on_nav.z)
+	if not _connected(leader_pos, _fight_start):   # chased into a pocket: walk on from where the fight began
+		leader_pos = _fight_start
+		spots.clear()
 	_spawn_troop(leader_pos)
 	var ms := troop.members()
+	var taken: Array[Vector3] = [leader_pos]
 	for i in mini(ms.size(), spots.size()):
-		ms[i].global_position = spots[i]
+		var p: Vector3 = spots[i]
+		if not layout.walkable(p.x, p.z) or not stands_with(leader_pos, p):   # pushed over an edge in the melee
+			p = _spot_near(leader_pos, taken)
+		taken.append(p)
+		ms[i].global_position = p
 	cam.target = troop.leader
 	cam.zoom = _walk_zoom
 	cam.glide(1.6)

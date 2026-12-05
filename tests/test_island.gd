@@ -89,3 +89,20 @@ func test_every_tread_of_every_staircase_is_walkable() -> void:
 			for o in [-0.4, 0.0, 0.4]:   # across most of the width
 				var p: Vector3 = a.lerp(b, k / 20.0) + side * o * float(r[2]) * 0.5
 				assert_true(L.walkable(p.x, p.z), "stair %s→%s walkable at %s" % [a, b, p.snapped(Vector3.ONE * 0.1)])
+
+func test_camera_rises_over_a_cliff_instead_of_looking_through_it() -> void:
+	var scene: Node3D = load("res://prototypes/graybox_03_island/island.tscn").instantiate()
+	tree.root.add_child(scene)
+	await tree.process_frame
+	var cam: IslandCamera = scene.cam
+	var mark := Node3D.new()
+	scene.add_child(mark)
+	mark.global_position = Vector3(-24.5, 0, -35.0)   # foot of the pasture stairs, the village cliff right behind
+	cam.target = mark
+	cam.zoom = 0.0
+	cam.snap()
+	for i in 90:
+		await tree.process_frame
+	assert_false(cam.view_blocked(cam.camera.global_position), "no terrain between the camera and the troop")
+	scene.queue_free()
+	await tree.process_frame

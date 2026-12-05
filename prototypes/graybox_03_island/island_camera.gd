@@ -13,6 +13,7 @@ var target: Node3D
 var layout: IslandLayout
 var zoom := 0.18          ## 0 close-up … 1 whole island
 var _calm := 0.0
+var _lift := 0.0          ## 0…1: how far the camera swings up over a cliff in the way
 var _trauma := 0.0        ## 0…1, decays; offset grows with its square (small hits barely move it)
 var _shake_t := 0.0          ## s left of a slow, cinematic move (fight start / end)
 var camera: Camera3D
@@ -78,6 +79,7 @@ func _apply() -> void:
 		return
 	var t := _z * _z * (3.0 - 2.0 * _z)
 	var off := CLOSE_OFFSET.lerp(FAR_OFFSET, pow(_z, 1.6))
+	off = _clear_offset(off)
 	var jolt := Vector3(sin(_shake_t * 37.0), sin(_shake_t * 41.0 + 1.3), sin(_shake_t * 29.0 + 2.1)) * _trauma * _trauma * 0.35
 	camera.global_position = _focus + off + jolt
 	camera.look_at(_focus + Vector3(0, lerpf(0.6, 0.0, t), 0) + jolt * 0.5)
@@ -86,6 +88,34 @@ func _apply() -> void:
 	a.dof_blur_far_distance = off.length() + 8.0
 	a.dof_blur_far_transition = 12.0
 	a.dof_blur_amount = 0.08
+
+## A cliff between camera and troop: swing the offset up toward a top-down view (smoothly)
+## until the line is clear.
+func _clear_offset(off: Vector3) -> Vector3:
+	var want := 0.0
+	for i in 9:
+		var k := i / 8.0
+		if not view_blocked(_focus + _lifted(off, k)):
+			want = k
+			break
+		want = 1.0
+	var dt := get_process_delta_time()
+	_lift = move_toward(_lift, want, (3.0 if want > _lift else 0.8) * maxf(dt, 0.001))
+	return _lifted(off, _lift)
+
+func _lifted(off: Vector3, k: float) -> Vector3:
+	var top := Vector3(off.x * 0.25, off.length(), off.z * 0.25).normalized() * off.length()
+	return off.slerp(top, k) if k > 0.0 else off
+
+func view_blocked(from: Vector3) -> bool:
+	if layout == null:
+		return false
+	var to := _focus + Vector3(0, 1.0, 0)
+	for k in range(1, 16):
+		var q := from.lerp(to, k / 16.0)
+		if q.x > layout.X0 and q.x < layout.X0 + layout.W and q.z > layout.Z0 and q.z < layout.Z0 + layout.H and layout.height(q.x, q.z) > q.y + 0.3:
+			return true
+	return false
 
 func camera_distance() -> float:
 	return camera.global_position.distance_to(_focus)

@@ -60,6 +60,7 @@ func _go() -> void:
 			_next_shot = t + (2.0 if s.battle != null else 4.0)
 			root.get_texture().get_image().save_jpg("res://build/auto/%03d_%s.jpg" % [_shot_n, ("fight" if s.battle != null else "walk")], 0.8)
 			_shot_n += 1
+		_check_camera()
 		if s.battle != null:
 			_play_fight()
 			continue
@@ -115,7 +116,7 @@ func _walk(dt: float) -> void:
 			far = m.global_position.distance_to(lp)
 			far_m = m
 		var mp: Vector3 = m.global_position
-		if not s.layout.walkable(mp.x, mp.z):
+		if not _near_walkable(mp):
 			note("member_off_ground", "%s on non-walkable cell %s" % [TroopMember.Role.keys()[m.role], mp.snapped(Vector3.ONE * 0.1)])
 	if far > 14.0:
 		_far_t += dt
@@ -124,8 +125,30 @@ func _walk(dt: float) -> void:
 			_far_t = -10.0
 	else:
 		_far_t = 0.0
-	if not s.layout.walkable(lp.x, lp.z):
+	if not _near_walkable(lp):
 		note("leader_off_ground", "leader on non-walkable cell %s" % lp.snapped(Vector3.ONE * 0.1))
+
+## The camera must not sit inside the terrain or look at the troop through a cliff.
+func _check_camera() -> void:
+	if fmod(t, 1.0) > 0.02:
+		return
+	var c: Vector3 = s.cam.camera.global_position
+	var f: Vector3 = s.cam._focus
+	var L: IslandLayout = s.layout
+	if c.x > L.X0 and c.x < L.X0 + L.W and c.z > L.Z0 and c.z < L.Z0 + L.H and c.y < L.height(c.x, c.z) + 0.8:
+		note("camera_in_ground", "camera %s under/at terrain" % c.snapped(Vector3.ONE * 0.1))
+	for k in range(1, 20):
+		var q := c.lerp(f + Vector3(0, 1.0, 0), k / 20.0)
+		if q.x > L.X0 and q.x < L.X0 + L.W and q.z > L.Z0 and q.z < L.Z0 + L.H and L.height(q.x, q.z) > q.y + 0.3:
+			note("camera_blocked", "terrain between camera and %s (at %s, %s)" % [f.snapped(Vector3.ONE * 0.1), q.snapped(Vector3.ONE * 0.1), "fight" if s.battle != null else "walk"])
+			break
+
+## A capsule pressed against a blocker sits a hair inside the blocked cell: allow 0.4 m.
+func _near_walkable(p: Vector3) -> bool:
+	for o in [Vector2.ZERO, Vector2(0.4, 0), Vector2(-0.4, 0), Vector2(0, 0.4), Vector2(0, -0.4)]:
+		if s.layout.walkable(p.x + o.x, p.z + o.y):
+			return true
+	return false
 
 func _play_fight() -> void:
 	var b: Battle = s.battle
@@ -140,7 +163,7 @@ func _play_fight() -> void:
 	if b.started and not b.is_over and fmod(t, 5.0) < 0.02:
 		for u in b.living(CombatUnit.Team.TROOP) + b.living(CombatUnit.Team.ENEMY):
 			var p := u.global_position
-			if not s.layout.walkable(p.x, p.z):
+			if not _near_walkable(p):
 				note("unit_off_ground", "%s at %s" % [u.kind, p.snapped(Vector3.ONE * 0.1)])
 	# Odin like a sensible player
 	if b.odin and b.odin.state == OdinMode.State.IDLE and b.started and not b.is_over:
