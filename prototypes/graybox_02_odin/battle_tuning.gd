@@ -40,6 +40,15 @@ static var rage_time := 6.0         ## s of berserksgangr below half health
 static var rage_speed := 1.4
 static var exhaust_time := 4.0      ## s of exhaustion after the rage: slow, double damage taken
 
+# Package B
+static var galdr_interval := 10.0   ## s between the völva's rune circles
+static var galdr_radius := 4.0
+static var galdr_time := 4.0        ## s enemies in the circle stay weakened
+static var galdr_cut := 0.35        ## share of their damage the galdr takes away
+static var pack_bonus := 0.25       ## raiders: extra damage when three of them press one target
+static var pack_radius := 2.5
+static var opening_volley := 3.0    ## s at the start our archers shoot twice as fast
+
 static func min_cost() -> float:
 	return minf(cost_roots, minf(cost_blitz, cost_valkyrie))
 

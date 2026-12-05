@@ -47,6 +47,8 @@ var fire_interval := BattleTuning.fire_interval
 var fire_zone: FireZone
 var _next_fire := -1.0
 var _dedicated_done := false
+var galdr_interval := BattleTuning.galdr_interval
+var _next_galdr := {}   ## mage → fight time of its next rune circle
 var _later: Array = []   ## [battle clock, Callable] – things that happen a little later in fight time
 var _hitstop := 0.0
 var personal_space := 0.0  ## m fighters keep from their own side (0: off, the Graybox-2 field)
@@ -173,6 +175,7 @@ func restart() -> void:
 	gunst.value = BattleTuning.gunst_start if gunst_start < 0.0 else gunst_start
 	wave = 0
 	_later.clear()
+	_next_galdr.clear()
 	_next_fire = -1.0
 	_dedicated_done = false
 	if fire_zone:
@@ -373,6 +376,71 @@ func _mechanics_tick(delta: float) -> void:
 		_dedicated_done = true
 		_dedicate()
 	_fire_tick(delta)
+	_galdr_tick()
+
+## The völva sings galdr: a golden rune circle on the densest enemy group; blades in it go blunt.
+func _galdr_tick() -> void:
+	for m in living(CombatUnit.Team.TROOP):
+		if m.kind != "mage":
+			continue
+		if not _next_galdr.has(m):
+			_next_galdr[m] = clock + galdr_interval * 0.5
+		if clock < _next_galdr[m]:
+			continue
+		var foes := living(CombatUnit.Team.ENEMY)
+		var best: CombatUnit = null
+		var best_n := 0
+		for f in foes:
+			if f.pos2().distance_to(m.pos2()) > m.attack_range * 1.4:
+				continue
+			var n := 0
+			for o in foes:
+				n += 1 if o.pos2().distance_to(f.pos2()) <= BattleTuning.galdr_radius else 0
+			if n > best_n:
+				best_n = n
+				best = f
+		if best == null:
+			_next_galdr[m] = clock + 1.0
+			continue
+		_next_galdr[m] = clock + galdr_interval
+		for o in foes:
+			if o.pos2().distance_to(best.pos2()) <= BattleTuning.galdr_radius:
+				o.weakened_until = clock + BattleTuning.galdr_time
+		m._play("cast", true)
+		_rune_circle(best.vis_pos())
+
+func _rune_circle(at: Vector3) -> void:
+	if not with_ui:
+		return
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2.ONE * BattleTuning.galdr_radius * 2.0
+	qm.orientation = PlaneMesh.FACE_Y
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = """
+shader_type spatial;
+render_mode blend_add, depth_draw_never, cull_disabled, unshaded;
+uniform float a = 1.0;
+void fragment() {
+	vec2 d = UV - 0.5;
+	float r = length(d) * 2.0;
+	float ring = smoothstep(0.84, 0.9, r) * (1.0 - smoothstep(0.94, 1.0, r));
+	float ang = atan(d.y, d.x);
+	float runes = step(0.6, fract(ang * 2.546)) * smoothstep(0.66, 0.7, r) * (1.0 - smoothstep(0.78, 0.82, r));
+	ALBEDO = vec3(0.75, 0.6, 1.0);
+	ALPHA = (ring + runes * 0.8) * a;
+}
+"""
+	qm.material = sm
+	mi.mesh = qm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = at + Vector3(0, 0.08, 0)
+	var tw := create_tween()
+	tw.tween_property(mi, "rotation:y", 1.2, BattleTuning.galdr_time)
+	tw.parallel().tween_method(func(v: float): sm.set_shader_parameter("a", v), 1.0, 0.0, BattleTuning.galdr_time).set_ease(Tween.EASE_IN)
+	tw.tween_callback(mi.queue_free)
 
 func _dedicate() -> void:
 	var jarl: CombatUnit = null

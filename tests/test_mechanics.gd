@@ -107,3 +107,43 @@ func test_graybox2_field_stays_as_it_was() -> void:
 	var b := Battle.new()   # the standalone benchmark battle keeps its old rules
 	assert_false(b.mechanics, "mechanics are off unless switched on")
 	b.free()
+
+func test_archers_pick_enemy_archers_first() -> void:
+	var b := _battle([["archer", TroopMember.Role.ARCHER, Vector3(0, 0, 0)]],
+		[["grunt", Vector3(4, 0, 0)], ["enemy_archer", Vector3(6.5, 0, 1)]])
+	await _frames(3)
+	var a: CombatUnit = _unit(b, "archer")[0]
+	assert_true(a.target != null and a.target.kind == "enemy_archer", "Rabenauge: the enemy bowman first, not the nearest grunt")
+	b.queue_free()
+
+func test_the_volva_weakens_a_crowd_with_galdr() -> void:
+	var b := _battle([["mage", TroopMember.Role.MAGE, Vector3(0, 0, 0)]],
+		[["grunt", Vector3(5, 0, 0)], ["grunt", Vector3(5, 0, 1.2)], ["grunt", Vector3(5.5, 0, -1)]])
+	b.galdr_interval = 0.3
+	for u in b.all_units():
+		u.apply_root(99.0)
+	var weak := false
+	for i in 120:
+		await tree.physics_frame
+		for e in b.living(CombatUnit.Team.ENEMY):
+			weak = weak or e.weakened()
+		if weak:
+			break
+	assert_true(weak, "enemies in the rune circle are weakened")
+	var g: CombatUnit = b.living(CombatUnit.Team.ENEMY)[0]
+	var m: CombatUnit = _unit(b, "mage")[0]
+	var hp := m.hp
+	m.take_damage(10.0, g)
+	assert_true(hp - m.hp < 10.0 * (1.0 - BattleTuning.galdr_cut) + 0.01, "a weakened enemy hits softer")
+	b.queue_free()
+
+func test_raiders_hit_harder_as_a_pack() -> void:
+	var b := _battle([["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, 0)]],
+		[["grunt", Vector3(1, 0, 0)], ["grunt", Vector3(0, 0, 1)], ["grunt", Vector3(-1, 0, 0)]])
+	await _frames(2)
+	var w: CombatUnit = _unit(b, "warrior")[0]
+	var g: CombatUnit = b.living(CombatUnit.Team.ENEMY)[0]
+	var hp := w.hp
+	w.take_damage(10.0, g)
+	assert_true(hp - w.hp >= 10.0 * (1.0 + BattleTuning.pack_bonus) - 0.01, "three raiders on one target: the pack bonus")
+	b.queue_free()

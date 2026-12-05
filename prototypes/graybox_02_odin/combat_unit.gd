@@ -51,7 +51,8 @@ var _hit_at := -1.0
 var _hit_target: CombatUnit
 var _punch := 0.0
 var shield_wall := false   ## Skjaldborg: next to another shield
-var dedicated := false     ## the Jarl's spear: this enemy is Odin's
+var dedicated := false
+var weakened_until := -1.0   ## galdr: blunted blades     ## the Jarl's spear: this enemy is Odin's
 var form_to := Vector3.INF   ## place to walk to before the fight begins
 var _visual: Node3D   ## everything you see; lifted onto uneven ground (the body itself moves flat)
 
@@ -254,7 +255,7 @@ func give_shield(amount: float, sec: float) -> void:
 func take_damage(amount: float, from: CombatUnit) -> void:
 	if not alive:
 		return
-	amount *= _damage_mult(from)
+	amount *= _damage_mult(from) * _outgoing_mult(from)
 	if shield > 0.0 and battle.clock < shield_until:
 		var absorbed := minf(shield, amount)
 		shield -= absorbed
@@ -344,6 +345,25 @@ func _physics_process(delta: float) -> void:
 	_think()
 	_act(delta * battle.world_speed)
 
+func weakened() -> bool:
+	return battle != null and battle.clock < weakened_until
+
+## Mechanics on the attacker's side: blunted by galdr, stronger as a raider pack.
+func _outgoing_mult(from: CombatUnit) -> float:
+	if not battle.mechanics or from == null:
+		return 1.0
+	var m := 1.0
+	if from.weakened():
+		m *= 1.0 - BattleTuning.galdr_cut
+	if from.kind == "grunt":
+		var n := 0
+		for o in battle.living(from.team):
+			if o.kind == "grunt" and o.pos2().distance_to(pos2()) <= BattleTuning.pack_radius:
+				n += 1
+		if n >= 3:
+			m *= 1.0 + BattleTuning.pack_bonus
+	return m
+
 ## Mechanics: shields turn frontal blows and, locked in a wall, most arrows.
 func _damage_mult(from: CombatUnit) -> float:
 	if not battle.mechanics or kind != "shield" or from == null:
@@ -367,10 +387,12 @@ func _status_text() -> String:
 		return "Schildwall"
 	if dedicated:
 		return "Odin geweiht"
+	if weakened():
+		return "geschwächt"
 	return ""
 
 const STATUS_COLOR := {"Schildwall": Color(1.0, 0.82, 0.4), "Odin geweiht": Color(1.0, 0.85, 0.35), "Raserei!": Color(1.0, 0.3, 0.2),
-	"erschöpft": Color(0.65, 0.75, 0.9), "betäubt": Color(0.75, 0.85, 1.0), "gefesselt": Color(0.5, 0.9, 0.4), "geschützt": Color(1.0, 0.95, 0.7)}
+	"erschöpft": Color(0.65, 0.75, 0.9), "betäubt": Color(0.75, 0.85, 1.0), "gefesselt": Color(0.5, 0.9, 0.4), "geschützt": Color(1.0, 0.95, 0.7), "geschwächt": Color(0.75, 0.6, 1.0)}
 
 func _update_status() -> void:
 	var t := _status_text()
@@ -383,6 +405,12 @@ func _think() -> void:
 		return
 	_next_think = battle.clock + TARGET_RETHINK
 	target = battle.nearest_enemy_of(self)
+	if battle.mechanics and team == Team.TROOP and kind == "archer":   # Rabenauge: their bowmen first
+		var best_d := attack_range * 1.6
+		for e in battle.living(Team.ENEMY):
+			if e.kind == "enemy_archer" and e.pos2().distance_to(pos2()) < best_d:
+				best_d = e.pos2().distance_to(pos2())
+				target = e
 
 func _act(dt: float) -> void:
 	if target == null:
@@ -418,7 +446,8 @@ func _act(dt: float) -> void:
 		if _hit_at < 0.0:
 			_play("idle")
 	if dist <= attack_range + radius and battle.clock >= _next_attack and _hit_at < 0.0:
-		_next_attack = battle.clock + cooldown
+		var opening := battle.mechanics and team == Team.TROOP and kind == "archer" and battle.clock < BattleTuning.opening_volley
+		_next_attack = battle.clock + cooldown * (0.5 if opening else 1.0)
 		_attack(target)
 
 ## Before the fight: walk (not run in a frenzy) to the fighting place, then face the other side.
