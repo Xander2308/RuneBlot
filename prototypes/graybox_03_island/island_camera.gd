@@ -4,8 +4,8 @@ extends Node3D
 ## camera) and the whole island seen like a model on a table. Mouse wheel or +/- zoom.
 
 const CLOSE_OFFSET := Vector3(0, 6.8, 9.2)   ## same as BattleCamera.HOME_OFFSET
-const FAR_OFFSET := Vector3(-24.0, 76.0, 92.0)   ## from the front left, like the reference
-const ISLAND_CENTRE := Vector3(0, 0, -3)
+const FAR_OFFSET := Vector3(-30.0, 100.0, 122.0)   ## from the front left, like the reference
+const ISLAND_CENTRE := Vector3(-3, 0, -12)
 const FOLLOW := 3.0
 const ZOOM_RATE := 5.0
 

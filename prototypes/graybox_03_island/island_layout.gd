@@ -1,87 +1,64 @@
 class_name IslandLayout
 extends RefCounted
-## Level 1 as data, traced from Alex' island reference (05.12.): a round island standing high out
-## of the sea on steep cliffs, a bay top right, a river bending from the bay to the south shore,
-## stacked plateaus (village + pasture on top, the battle plateau in the middle, the forest
-## terrace and the beach below, the east lowland with the goal village across the river),
-## wooden staircases over the cliffs and two bridges. Movement stays flat (Graybox 1); heights
-## are visual. Plan: docs/superpowers/plans/2026-12-05-graybox-03-island-step1.md
+## Level 1 on Alex' Meshy island (05.12.): the terrain is the Meshy model, turned so the bay opens
+## to the north-east like the reference; heights, cliffs and walkability are read straight from
+## its mesh. On top: villages, staircases, ambushes. Movement stays flat (Graybox 1); heights are
+## visual. Plan: docs/superpowers/plans/2026-12-05-graybox-03-island-step1.md
 
-const X0 := -64.0
-const Z0 := -46.0
-const W := 128
-const H := 92
+const TERRAIN := "res://assets/models/island/island_terrain.glb"
+const T_YAW := 135.0        ## degrees, bay to the north-east
+const T_SCALE := 130.0      ## metres across
+const T_SY := 1.3           ## cliffs a bit taller than the model
+const T_LIFT := 6.9         ## puts the model's sand rim just above the sea (y 0)
+
+const X0 := -72.0
+const Z0 := -76.0
+const W := 144
+const H := 132
 const SEA_FLOOR := -9.0
-const BASE := 7.0           ## forest terrace / east lowland
-const RIVER_BED := -1.5
-const RIVER_W := 5.0
-const MAX_STEP := 0.75      ## height change across one cell a figure can still walk
+const MAX_STEP := 1.7       ## per 1 m cell: the model's decorative grooves stay walkable, cliffs (4 m+) do not
 
-const SPAWN := Vector3(-40, 0, -20)
-const GOAL := Vector3(46, 0, -10)
-const BIG_FIGHT := Vector3(2, 0, -3)
+const SPAWN := Vector3(-46, 0, -6)
+const GOAL := Vector3(44, 0, -22)
+const BIG_FIGHT := Vector3(0, 0, 4)
 
-## The island's shore (cliff top), with the bay notch top right.
-const OUTLINE := [Vector2(-58, -6.5), Vector2(-53, -23), Vector2(-43, -32), Vector2(-25, -37), Vector2(-10, -41),
-	Vector2(8.5, -40), Vector2(11, -28), Vector2(16, -19), Vector2(21, -16), Vector2(27, -21), Vector2(32, -30), Vector2(36, -38), Vector2(45, -33), Vector2(53, -23),
-	Vector2(59, -5), Vector2(58, 16), Vector2(50, 36), Vector2(30, 41), Vector2(5, 41), Vector2(-20, 40),
-	Vector2(-38, 36), Vector2(-52, 25), Vector2(-58, 10)]
-
-## Plateaus: [name, polygon, height]. Later entries sit on top.
-const TERRACES := [
-	["Strand", [Vector2(-44, 31), Vector2(-22, 35), Vector2(0, 36), Vector2(8, 38), Vector2(6, 44), Vector2(-24, 44), Vector2(-46, 38)], 1.2],
-	["Steg", [Vector2(24, -16), Vector2(28.5, -20.5), Vector2(33, -18), Vector2(30, -13)], 1.2],
-	["Kampfplateau", [Vector2(-15, -18), Vector2(-2.5, -21), Vector2(10, -18), Vector2(17, -12), Vector2(19, -3), Vector2(16, 6.5),
-		Vector2(10, 12), Vector2(-5, 12), Vector2(-15, 6.5), Vector2(-20, -3), Vector2(-18, -13)], 12.0],
-	["Dorf links", [Vector2(-56, -10), Vector2(-51, -24), Vector2(-41, -31), Vector2(-26, -32), Vector2(-22, -24), Vector2(-21.5, -14),
-		Vector2(-24, -9), Vector2(-36, -6.5), Vector2(-48, 0)], 15.5],
-	["Weide", [Vector2(-27, -33), Vector2(-21, -34), Vector2(0, -39), Vector2(7.6, -38), Vector2(7.6, -30), Vector2(-2.5, -26), Vector2(-22.5, -23)], 15.5],
-	["Dorf rechts", [Vector2(37, -30), Vector2(46, -30), Vector2(55, -18), Vector2(56, 0), Vector2(48, 6.5), Vector2(36, 5), Vector2(31, -6.5), Vector2(34, -20)], 10.0],
-]
-
-## River centre line: from the bay down to the south shore.
-const RIVER := [Vector3(19, 0, -22), Vector3(21, 0, -13), Vector3(27, 0, -4), Vector3(26, 0, 4), Vector3(18, 0, 12),
-	Vector3(8, 0, 18), Vector3(4, 0, 23), Vector3(3.5, 0, 32), Vector3(4, 0, 46)]
-
-## Staircases over the cliffs: [top/start, bottom/end, width]; heights come from the plateaus.
+## Staircases over the cliffs: [top/start, bottom/end, width]; heights come from the terrain.
 const RAMPS := [
-	[Vector3(-34, 0, -8), Vector3(-38, 0, 4), 3.6],    # village → forest terrace
-	[Vector3(-12, 0, 22), Vector3(-4, 0, 10), 3.6],    # forest terrace → battle plateau
-	[Vector3(34, 0, 10), Vector3(40, 0, 4), 3.6],      # east lowland → goal village
-	[Vector3(36, 0, -15), Vector3(30.5, 0, -17), 3.0],   # goal village → docks
+	[Vector3(-38, 0, 9), Vector3(-43, 0, 23), 3.6],    # village → forest terrace
+	[Vector3(-8, 0, 36), Vector3(-6, 0, 24), 3.6],     # forest terrace → battle plateau
+	[Vector3(-30, 0, -26), Vector3(-24, 0, -36), 3.2], # village → pasture
 ]
 
-## Bridges: [from, to, width]. The first runs down from the plateau gate over the river.
-const BRIDGES := [[Vector3(15.5, 0, 3), Vector3(30, 0, 8), 3.6], [Vector3(-1.5, 0, 26), Vector3(9, 0, 26), 3.2]]
+## Bridges: [from, to, width] – the battle plateau's gate down onto the east arm.
+## Optional 4th/5th entries fix an end height (NAN = from the terrain) – the pier ends just above the sea.
+const BRIDGES := [[Vector3(20, 0, 6), Vector3(32, 0, 8), 3.6], [Vector3(39.5, 0, -25), Vector3(26, 0, -30), 3.0, NAN, 1.5]]
 
-const MAIN_PATH := [SPAWN, Vector3(-36, 0, -12), Vector3(-34, 0, -8), Vector3(-36, 0, -2), Vector3(-38, 0, 4), Vector3(-34, 0, 9),
-	Vector3(-26, 0, 14), Vector3(-18, 0, 19), Vector3(-12, 0, 22), Vector3(-8, 0, 16), Vector3(-4, 0, 10), Vector3(-2, 0, 4),
-	BIG_FIGHT, Vector3(10, 0, 0), Vector3(15.5, 0, 3), Vector3(22.75, 0, 5.5), Vector3(30, 0, 8), Vector3(34, 0, 10),
-	Vector3(37, 0, 7), Vector3(40, 0, 4), Vector3(44, 0, -4), GOAL]
+const MAIN_PATH := [SPAWN, Vector3(-40, 0, 4), Vector3(-38, 0, 9), Vector3(-40.5, 0, 16), Vector3(-43, 0, 23), Vector3(-41, 0, 29), Vector3(-35, 0, 34),
+	Vector3(-20, 0, 36), Vector3(-8, 0, 36), Vector3(-7, 0, 30), Vector3(-6, 0, 24), Vector3(-3, 0, 14), BIG_FIGHT,
+	Vector3(12, 0, 5), Vector3(20, 0, 6), Vector3(26, 0, 7), Vector3(32, 0, 8), Vector3(38, 0, 0), Vector3(42, 0, -12), GOAL]
 
 ## Trodden paths drawn on the ground (flat parts only; stairs and bridges are built).
 const PATHS := [
-	[SPAWN, Vector3(-36, 0, -12), Vector3(-34, 0, -8.5)],
-	[Vector3(-36, 0, -14), Vector3(-25, 0, -22), Vector3(-12, 0, -30), Vector3(-4, 0, -32)],
-	[Vector3(-38, 0, 4.5), Vector3(-34, 0, 9), Vector3(-26, 0, 14), Vector3(-18, 0, 19), Vector3(-12, 0, 22.5)],
-	[Vector3(-12, 0, 22.5), Vector3(-6, 0, 26), Vector3(-1.5, 0, 26)],
-	[Vector3(-4, 0, 10), Vector3(-2, 0, 4), BIG_FIGHT, Vector3(10, 0, 0), Vector3(15.5, 0, 3)],
-	[Vector3(30, 0, 8), Vector3(34, 0, 10)],
-	[Vector3(30, 0, 8), Vector3(24, 0, 18), Vector3(14, 0, 26), Vector3(9, 0, 26)],
-	[Vector3(40, 0, 4), Vector3(44, 0, -4), GOAL],
-	[Vector3(44, 0, -4), Vector3(40, 0, -12), Vector3(36, 0, -15)],
+	[SPAWN, Vector3(-40, 0, 4), Vector3(-38, 0, 8.5)],
+	[Vector3(-44, 0, -12), Vector3(-34, 0, -22), Vector3(-30, 0, -25.5)],
+	[Vector3(-24, 0, -36.5), Vector3(-14, 0, -46), Vector3(-6, 0, -52)],
+	[Vector3(-43, 0, 23.5), Vector3(-41, 0, 29), Vector3(-35, 0, 34), Vector3(-20, 0, 36), Vector3(-8, 0, 36.5)],
+	[Vector3(-6, 0, 23.5), Vector3(-3, 0, 14), BIG_FIGHT, Vector3(12, 0, 5), Vector3(20, 0, 6)],
+	[Vector3(32, 0, 8), Vector3(38, 0, 0), Vector3(42, 0, -12), GOAL],
+	[Vector3(32, 0, 8), Vector3(34, 0, 22), Vector3(28, 0, 38)],
+	[Vector3(42, 0, -12), Vector3(41, 0, -20), Vector3(39.5, 0, -24.5)],
 ]
 
 ## Ambushes (each happens once): [name, position, optional detour?]
 const AMBUSHES := [
-	["Waldrand", Vector3(-26, 0, 14), false],
-	["Weide", Vector3(-6, 0, -32), true],
-	["Brücke", Vector3(26, 0, 6.8), false],
-	["Steg", Vector3(28.5, 0, -17), true],
-	["Südweiden", Vector3(20, 0, 24), true],
+	["Waldrand", Vector3(-22, 0, 35), false],
+	["Weide", Vector3(-8, 0, -50), true],
+	["Tor", Vector3(26, 0, 7), false],
+	["Steg", Vector3(29, 0, -28.9), true],
+	["Südweiden", Vector3(28, 0, 36), true],
 ]
 
-var _h := PackedFloat32Array()      # terrain height at grid vertices (sharp plateaus)
+var _h := PackedFloat32Array()      # terrain height at grid vertices (from the Meshy mesh)
 var _walk_h := PackedFloat32Array() # where figures stand (bridges lift them)
 var _bridge := PackedByteArray()   # 1 bridge deck, 2 staircase (walkable however steep)
 
@@ -91,32 +68,33 @@ func _init() -> void:
 func _idx(i: int, j: int) -> int:
 	return j * (W + 1) + i
 
+## World transform of the terrain node (the model's own node transform comes on top).
+static func terrain_transform() -> Transform3D:
+	var b := Basis(Vector3.UP, deg_to_rad(T_YAW)).scaled(Vector3(T_SCALE, T_SCALE * T_SY, T_SCALE))
+	return Transform3D(b, Vector3(0, T_LIFT, 0))
+
 func _build() -> void:
 	var n := (W + 1) * (H + 1)
 	_h.resize(n)
 	_bridge.resize(n)
-	var outline := PackedVector2Array(OUTLINE)
-	var polys: Array[PackedVector2Array] = []
-	for t in TERRACES:
-		polys.append(PackedVector2Array(t[1]))
+	var scene: Node3D = (load(TERRAIN) as PackedScene).instantiate()
+	var mi: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
+	var tm := mi.mesh.generate_triangle_mesh()
+	var to_world := terrain_transform() * mi.transform
+	var to_model := to_world.affine_inverse()
+	var down := (to_model.basis * Vector3.DOWN).normalized()
 	for j in H + 1:
 		for i in W + 1:
-			var p := Vector2(X0 + i, Z0 + j)
-			var h := SEA_FLOOR
-			if Geometry2D.is_point_in_polygon(p, outline):
-				h = BASE
-			for k in TERRACES.size():
-				if Geometry2D.is_point_in_polygon(p, polys[k]):
-					h = TERRACES[k][2]
-			if river_distance(p.x, p.y) < RIVER_W / 2.0:
-				h = RIVER_BED
-			_h[_idx(i, j)] = h
+			var o := to_model * Vector3(X0 + i, 60.0, Z0 + j)
+			var r := tm.intersect_ray(o, down)
+			_h[_idx(i, j)] = (to_world * (r["position"] as Vector3)).y if not r.is_empty() else SEA_FLOOR
+	scene.free()
 	var base := _h.duplicate()
 	for r in RAMPS:
 		_ramp(base, r[0], r[1], r[2])
 	_walk_h = _h.duplicate()
 	for b in BRIDGES:
-		_bridge_deck(base, b[0], b[1], b[2])
+		_bridge_deck(base, b[0], b[1], b[2], b[3] if b.size() > 3 else NAN, b[4] if b.size() > 4 else NAN)
 
 ## Height of the plateau a stair end stands on (looks a little inward so edges don't blur it).
 func _end_height(base: PackedFloat32Array, a: Vector3, b: Vector3) -> float:
@@ -166,11 +144,11 @@ func _ramp(base: PackedFloat32Array, a: Vector3, b: Vector3, w: float) -> void:
 				if absf((p - a2).cross(dir)) <= w / 2.0 and t >= 0.0 and t <= 1.0:
 					_bridge[_idx(i, j)] = 2
 
-func _bridge_deck(base: PackedFloat32Array, a: Vector3, b: Vector3, w: float) -> void:
+func _bridge_deck(base: PackedFloat32Array, a: Vector3, b: Vector3, w: float, fix_a := NAN, fix_b := NAN) -> void:
 	var a2 := Vector2(a.x, a.z)
 	var b2 := Vector2(b.x, b.z)
-	var ha := _end_height(base, a, b)
-	var hb := _end_height(base, b, a)
+	var ha := _end_height(base, a, b) if is_nan(fix_a) else fix_a
+	var hb := _end_height(base, b, a) if is_nan(fix_b) else fix_b
 	var span := _edge_t(base, a, b, ha, hb)
 	var d := b2 - a2
 	var len := d.length()
@@ -191,9 +169,6 @@ static func _dist_polyline(p: Vector2, pts: Array) -> float:
 		var b := Vector2(pts[k + 1].x, pts[k + 1].z)
 		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
 	return best
-
-func river_distance(x: float, z: float) -> float:
-	return _dist_polyline(Vector2(x, z), RIVER)
 
 func _sample(arr: PackedFloat32Array, x: float, z: float) -> float:
 	var fx := clampf(x - X0, 0.0, W - 0.001)
@@ -257,24 +232,3 @@ func path_distance(x: float, z: float) -> float:
 	for r in RAMPS + BRIDGES:
 		d = minf(d, _dist_polyline(p, [r[0], r[1]]) - float(r[2]) / 2.0 + 1.5)
 	return d
-
-## Polygons for the visual build, river cut out.
-func base_polygons() -> Array[PackedVector2Array]:
-	return _minus_river(PackedVector2Array(OUTLINE))
-
-func terrace_polygons(k: int) -> Array[PackedVector2Array]:
-	return _minus_river(PackedVector2Array(TERRACES[k][1]))
-
-func river_polygon() -> PackedVector2Array:
-	var line := PackedVector2Array()
-	for p in RIVER:
-		line.append(Vector2(p.x, p.z))
-	var r := Geometry2D.offset_polyline(line, RIVER_W / 2.0, Geometry2D.JOIN_ROUND, Geometry2D.END_SQUARE)
-	return r[0] if r.size() > 0 else PackedVector2Array()
-
-func _minus_river(poly: PackedVector2Array) -> Array[PackedVector2Array]:
-	var out: Array[PackedVector2Array] = []
-	for p in Geometry2D.clip_polygons(poly, river_polygon()):
-		if Geometry2D.is_polygon_clockwise(p) == Geometry2D.is_polygon_clockwise(poly):   # holes run the other way
-			out.append(p)
-	return out

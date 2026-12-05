@@ -9,10 +9,11 @@ func _go() -> void:
 	var s: Node3D = load("res://prototypes/graybox_03_island/island.tscn").instantiate()
 	root.add_child(s)
 	await physics_frame
-	if a.size() >= 4:
-		var p := Vector3(float(a[2]), 0, float(a[3]))
-		for m in s.troop.members():
-			m.global_position = p + Vector3(randf_range(-2, 2), 0, randf_range(-2, 2))
+	if a.size() >= 4:   # look at a spot instead of the troop
+		var mark := Node3D.new()
+		s.add_child(mark)
+		mark.global_position = Vector3(float(a[2]), 0, float(a[3]))
+		s.cam.target = mark
 	s.cam.zoom = float(a[1]) if a.size() > 1 else 1.0
 	s.cam.snap()
 	for i in 40:

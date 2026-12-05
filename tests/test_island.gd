@@ -9,23 +9,20 @@ func test_main_path_is_walkable() -> void:
 
 func test_cliffs_and_water_block() -> void:
 	var L := IslandLayout.new()
-	assert_false(L.walkable(0, 60), "open sea blocked")
-	var r: Vector3 = IslandLayout.RIVER[3]
-	assert_false(L.walkable(r.x, r.z + 0.0) and L.height(r.x, r.z) < 0.0, "river bed not walkable")
-	assert_true(L.height(r.x, r.z) < 0.0, "river bed lies under the water line")
+	assert_false(L.walkable(0, 70), "open sea blocked")
+	assert_false(L.walkable(10, -45), "the bay is water")
 	# walking straight south off the village plateau (away from the stairs) hits a cliff
 	var blocked := false
-	for k in 13:
-		blocked = blocked or not L.walkable(-44, -5.0 + k * 0.5)
+	for k in 40:
+		blocked = blocked or not L.walkable(-52, 0.0 + k * 0.5)
 	assert_true(blocked, "village cliff blocked")
 
-func test_bridge_crosses_the_river() -> void:
+func test_bridges_and_pier_are_walkable() -> void:
 	var L := IslandLayout.new()
-	var b: Array = IslandLayout.BRIDGES[0]
-	var mid: Vector3 = (b[0] + b[1]) / 2.0
-	assert_true(L.walkable(mid.x, mid.z), "bridge deck walkable")
-	assert_true(L.walk_height(mid.x, mid.z) > 0.5, "units walk above the water on the bridge")
-	assert_true(L.height(mid.x, mid.z) < 0.0, "terrain under the bridge is river")
+	for b in IslandLayout.BRIDGES:
+		var mid: Vector3 = (b[0] + b[1]) / 2.0
+		assert_true(L.walkable(mid.x, mid.z), "deck walkable at %s" % mid)
+		assert_true(L.walk_height(mid.x, mid.z) > 0.5, "units walk above the water")
 
 func test_heights_follow_the_terraces() -> void:
 	var L := IslandLayout.new()
