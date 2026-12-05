@@ -78,3 +78,14 @@ func test_camera_zoom_spans_close_up_to_island() -> void:
 	assert_true(cam.camera_distance() > 80.0, "zoom 1 sees the whole island (%.1f)" % cam.camera_distance())
 	scene.queue_free()
 	await tree.process_frame
+
+func test_every_tread_of_every_staircase_is_walkable() -> void:
+	var L := IslandLayout.new()
+	for r in IslandLayout.RAMPS:
+		var a: Vector3 = r[0]
+		var b: Vector3 = r[1]
+		var side := Vector3(b.z - a.z, 0, -(b.x - a.x)).normalized()
+		for k in 21:
+			for o in [-0.4, 0.0, 0.4]:   # across most of the width
+				var p: Vector3 = a.lerp(b, k / 20.0) + side * o * float(r[2]) * 0.5
+				assert_true(L.walkable(p.x, p.z), "stair %s→%s walkable at %s" % [a, b, p.snapped(Vector3.ONE * 0.1)])

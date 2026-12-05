@@ -252,9 +252,21 @@ func cell_walkable(i: int, j: int) -> bool:
 	var hi: float = c.max()
 	if lo < 0.6:
 		return false   # water or sea
-	if is_bridge(X0 + i + 0.5, Z0 + j + 0.5) or is_stair(X0 + i + 0.5, Z0 + j + 0.5):
+	if is_bridge(X0 + i + 0.5, Z0 + j + 0.5) or on_stairs(X0 + i + 0.5, Z0 + j + 0.5):
 		return true
 	return hi - lo <= MAX_STEP
+
+## Geometric test (not the rounded grid): is this point on a staircase's tread band?
+func on_stairs(x: float, z: float) -> bool:
+	var p := Vector2(x, z)
+	for r in RAMPS:
+		var a := Vector2(r[0].x, r[0].z)
+		var b := Vector2(r[1].x, r[1].z)
+		var d := b - a
+		var t := (p - a).dot(d) / d.length_squared()
+		if t >= -0.03 and t <= 1.03 and absf((p - a).cross(d.normalized())) <= float(r[2]) / 2.0:
+			return true
+	return false
 
 ## Distance to the nearest path, staircase or bridge (keeps trees and rocks off the way).
 func path_distance(x: float, z: float) -> float:

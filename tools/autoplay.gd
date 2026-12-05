@@ -109,15 +109,18 @@ func _walk(dt: float) -> void:
 	_last_pos = lp
 	# followers left behind
 	var far := 0.0
+	var far_m: TroopMember = null
 	for m in s.troop.members():
-		far = maxf(far, m.global_position.distance_to(lp))
+		if m.global_position.distance_to(lp) > far:
+			far = m.global_position.distance_to(lp)
+			far_m = m
 		var mp: Vector3 = m.global_position
 		if not s.layout.walkable(mp.x, mp.z):
 			note("member_off_ground", "%s on non-walkable cell %s" % [TroopMember.Role.keys()[m.role], mp.snapped(Vector3.ONE * 0.1)])
 	if far > 14.0:
 		_far_t += dt
 		if _far_t > 6.0:
-			note("stragglers", "a follower %.0f m behind the leader at %s" % [far, lp.snapped(Vector3.ONE * 0.1)])
+			note("stragglers", "%s %.0f m behind, stuck at %s (leader %s)" % [TroopMember.Role.keys()[far_m.role], far, far_m.global_position.snapped(Vector3.ONE * 0.1), lp.snapped(Vector3.ONE * 0.1)])
 			_far_t = -10.0
 	else:
 		_far_t = 0.0
