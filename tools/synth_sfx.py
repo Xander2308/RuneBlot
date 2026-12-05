@@ -411,6 +411,56 @@ def campfire():
     return loop_xfade(out)
 
 
+
+def step(i):
+    """A heavy boot on turf and grit: low thud, a short crunch."""
+    thud = thump(0.3, rng.uniform(90, 120), 50, 0.07)
+    crunch = filt(noise(0.3), "band", [rng.uniform(900, 1300), rng.uniform(3500, 5000)]) * env(0.3, 0.004, 0.06) * 0.45
+    scuff = filt(noise(0.3), "band", [300, 900]) * env(0.3, 0.01, 0.09) * 0.4
+    return room(thud + crunch + scuff, 0.15, 0.06)
+
+
+def fight_music():
+    """A loop for the fight: war drums at 84 bpm over a low bowed drone (D and A)."""
+    bpm = 84.0
+    beat = 60.0 / bpm
+    bars = 8
+    n = int(round(bars * 4 * beat * SR))
+    out = np.zeros(n)
+
+    def put(x, at, gain):
+        a = int(at * SR) % n
+        idx = (np.arange(len(x)) + a) % n
+        np.add.at(out, idx, x * gain)
+
+    big = [drum(0), drum(1)]
+    frame = []
+    for k in range(3):
+        f = thump(0.4, rng.uniform(210, 240), 150, 0.12) + filt(noise(0.4), "band", [600, 3000]) * env(0.4, 0.001, 0.05) * 0.5
+        frame.append(f)
+    for bar in range(bars):
+        t0 = bar * 4 * beat
+        put(big[bar % 2], t0, 1.0)
+        put(big[(bar + 1) % 2], t0 + 2 * beat, 0.85)
+        if bar % 2 == 1:
+            put(big[0], t0 + 3.5 * beat, 0.6)
+        for b in (1, 3):
+            put(frame[b % 3], t0 + b * beat, 0.45)
+        if bar >= 4:   # the second half drives harder
+            for b in (0.5, 1.5, 2.5, 3.5):
+                put(frame[2], t0 + b * beat, 0.22)
+    t = np.arange(n) / SR
+    drone = np.zeros(n)
+    for f, a in ((73.42, 1.0), (110.0, 0.6), (146.83, 0.3)):   # D2, A2, D3
+        cycles = round(f * n / SR)            # whole cycles: seamless loop
+        ff = cycles * SR / n
+        drone += a * signal.sawtooth(2 * np.pi * ff * t + rng.uniform(0, 6))
+    drone = filt(drone, "low", 520, 2)
+    swell = 0.65 + 0.35 * np.sin(2 * np.pi * t / (n / SR) * 2 - np.pi / 2)
+    out = out / (np.max(np.abs(out)) + 1e-9) + drone / np.max(np.abs(drone)) * 0.22 * swell
+    return out
+
+
 def main():
     print("RuneBlót sfx →", os.path.abspath(OUT))
     for i in range(4):
@@ -436,6 +486,9 @@ def main():
     save("victory", victory())
     save("defeat", defeat())
     save("click", click())
+    for i in range(4):
+        save(f"step_{i}", step(i))
+    save("mus_fight", fight_music(), peak=0.8, loop=True)
     save("amb_wind", wind(), peak=0.6, loop=True)
     save("amb_sea", sea(), peak=0.6, loop=True)
     save("amb_fire", campfire(), peak=0.5, loop=True)

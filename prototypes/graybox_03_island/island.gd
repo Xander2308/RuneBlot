@@ -94,6 +94,8 @@ func _exit_tree() -> void:   # Graybox 1 keeps its own feel
 	TroopMember.accel = _saved_feel["accel"]
 	TroopMember.turn_speed = _saved_feel["turn"]
 
+var _music: Node   ## the war drums while a fight lasts
+
 func _ready() -> void:
 	layout = IslandLayout.new()
 	world = IslandWorld.new()
@@ -387,6 +389,7 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	add_child(battle)
 	battle.ended.connect(_on_fight_ended)
 	battle.impact.connect(cam.shake)
+	_music = Sfx.loop("mus_fight", self)
 	troop.visible = false
 	troop.process_mode = Node.PROCESS_MODE_DISABLED
 	skin.process_mode = Node.PROCESS_MODE_DISABLED
@@ -654,11 +657,14 @@ func _spot_near(lead: Vector3, taken: Array[Vector3]) -> Vector3:
 func _on_fight_ended(victory: bool) -> void:
 	_won = victory
 	Sfx.play("victory" if victory else "defeat", null, self)
+	Sfx.fade_out(_music, 2.0)
+	_music = null
 	_after = AFTER_FIGHT
 
 func _after_fight() -> void:
 	if not _won:   # defeat: the troop gets up, the same ambush comes again
 		battle.full_restart()
+		_music = Sfx.loop("mus_fight", self)
 		if _big:
 			world.swing_gate(false)
 		toast("Niederlage · %s beginnt von vorn" % ("der große Kampf" if _big else "der Hinterhalt"))

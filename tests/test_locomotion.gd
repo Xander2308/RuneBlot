@@ -57,3 +57,21 @@ func test_slow_means_walking_fast_means_running() -> void:
 		lo.update(0.0, 1.0 / 60.0)
 	assert_true(lo.blend_weights().x < 0.1, "standing still idles")
 	m.queue_free()
+
+func test_a_footfall_is_reported_twice_per_stride() -> void:
+	var m := CharFactory.make("warrior")
+	tree.root.add_child(m)
+	var lo := Locomotion.attach(m, "warrior", 1.0)
+	var steps := 0
+	for i in 240:   # 4 s at a 1 m/s walk: 4 m, five strides of 0.8 m, ten footfalls
+		lo.update(1.0, 1.0 / 60.0)
+		if lo.step_landed:
+			steps += 1
+	assert_true(steps >= 8 and steps <= 11, "about ten footfalls, got %d" % steps)
+	var still := 0
+	for i in 120:
+		lo.update(0.0, 1.0 / 60.0)
+		if i > 60 and lo.step_landed:
+			still += 1
+	assert_eq(still, 0, "standing still makes no footfalls")
+	m.queue_free()

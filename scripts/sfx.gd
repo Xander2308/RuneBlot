@@ -7,14 +7,14 @@ class_name Sfx
 const DIR := "res://assets/audio/"
 const NAMES := ["hit_metal", "hit_flesh", "swing", "bow", "arrow_hit", "bolt", "death", "drum",
 	"lightning", "roots", "valkyrie", "horn", "smash", "fire", "galdr", "loot", "gate",
-	"victory", "defeat", "click", "amb_wind", "amb_sea", "amb_fire"]
+	"victory", "defeat", "click", "step", "mus_fight", "amb_wind", "amb_sea", "amb_fire"]
 const MAX_SAME := 3          # of one sound within WINDOW_MS
 const WINDOW_MS := 110
 ## Mix: per-sound level, so a single file need not be re-rendered to balance the fight.
 const GAIN := {"hit_metal": -7.0, "hit_flesh": -5.0, "swing": -13.0, "bow": -10.0, "arrow_hit": -9.0,
 	"bolt": -9.0, "death": -6.0, "drum": -3.0, "lightning": 0.0, "roots": -3.0, "valkyrie": -4.0,
 	"horn": -4.0, "smash": -2.0, "fire": -6.0, "galdr": -7.0, "loot": -8.0, "gate": -6.0,
-	"victory": -3.0, "defeat": -3.0, "click": -12.0, "amb_wind": -15.0, "amb_sea": -13.0, "amb_fire": -12.0}
+	"victory": -3.0, "defeat": -3.0, "click": -12.0, "step": -17.0, "mus_fight": -11.0, "amb_wind": -15.0, "amb_sea": -13.0, "amb_fire": -12.0}
 
 static var muted := false
 static var _streams := {}     # name -> Array[AudioStream]
@@ -71,6 +71,14 @@ static func play(n: String, at: Variant, parent: Node, db := 0.0, pitch_var := 0
 	p.finished.connect(p.queue_free)
 	return p
 
+## Fade a bed out and remove it (music at the end of a fight).
+static func fade_out(p: Node, sec := 1.5) -> void:
+	if p == null or not is_instance_valid(p) or not p.is_inside_tree():
+		return
+	var tw := p.create_tween()
+	tw.tween_property(p, "volume_db", -60.0, sec).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(p.queue_free)
+
 ## A looping bed (wind, sea) – flat, or at a place (a camp fire).
 static func loop(n: String, parent: Node, at: Variant = null, db := 0.0) -> Node:
 	var s := stream_for(n)
@@ -93,7 +101,7 @@ static func loop(n: String, parent: Node, at: Variant = null, db := 0.0) -> Node
 		parent.add_child(p2)
 		p = p2
 	if not muted:
-		p.call("play", randf() * 5.0)   # each bed starts somewhere else in its loop
+		p.call("play", 0.0 if n.begins_with("mus_") else randf() * 5.0)   # beds start somewhere else in their loop
 	return p
 
 static func _load(n: String) -> Array:
@@ -107,7 +115,7 @@ static func _load(n: String) -> Array:
 		while ResourceLoader.exists(DIR + "%s_%d.ogg" % [n, i]):
 			list.append(load(DIR + "%s_%d.ogg" % [n, i]))
 			i += 1
-	if n.begins_with("amb_"):
+	if n.begins_with("amb_") or n.begins_with("mus_"):
 		for s in list:
 			(s as AudioStreamOggVorbis).loop = true
 	_streams[n] = list

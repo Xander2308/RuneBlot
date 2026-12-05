@@ -113,6 +113,8 @@ func _physics_process(delta: float) -> void:
 	leader_model.position.y = lift
 	leader_ring.position.y = lift + 0.04
 	_leader_loco.update(_ground_speed(troop.leader, delta), delta)
+	if _leader_loco.step_landed:   # every footfall heard: the troop has weight
+		Sfx.play("step", leader_model.global_position, self, 0.0, 0.12)
 	_lean(troop.leader, leader_model, delta)
 	var ms := troop.members()
 	for k in mini(ms.size(), _models.size()):
@@ -122,4 +124,6 @@ func _physics_process(delta: float) -> void:
 		var sp := _ground_speed(m, delta)
 		if _locos[k] != null:
 			_locos[k].update(sp, delta)
+			if _locos[k].step_landed:
+				Sfx.play("step", _models[k].global_position, self, -5.0, 0.15)
 		_lean(m, _models[k], delta)

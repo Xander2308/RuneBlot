@@ -19,6 +19,11 @@ var _run_d := 1.7
 var _walk_len := 1.0
 var _run_len := 0.6
 var _phase := 0.0
+var step_landed := false   ## true for the frame in which a foot touches down (footstep sounds)
+## Phase at which the left foot lands (the right one half a stride later), measured from the
+## clips: 0.28 in the walk, 0.13 in the run.
+const LAND_WALK := 0.28
+const LAND_RUN := 0.13
 var _speed := 0.0
 
 ## Builds an AnimationTree next to the model's "Anim" player. Returns null if the clips are missing.
@@ -75,11 +80,23 @@ func update(speed: float, delta: float) -> void:
 	var s := _speed / maxf(scale, 0.01)
 	var w := smoothstep(WALK_TO_RUN.x, WALK_TO_RUN.y, s)
 	var m := smoothstep(MOVING.x, MOVING.y, s)
+	var before := _phase
 	_phase = fmod(_phase + s * delta / lerpf(_walk_d, _run_d, w), 1.0)
+	step_landed = false
+	if m > 0.5:
+		var land := lerpf(LAND_WALK, LAND_RUN, w)
+		for c in [land, land + 0.5]:
+			if _crossed(before, _phase, c):
+				step_landed = true
 	tree.set("parameters/gait/blend_amount", w)
 	tree.set("parameters/move/blend_amount", m)
 	tree.set("parameters/walk_seek/seek_request", _phase * _walk_len)
 	tree.set("parameters/run_seek/seek_request", _phase * _run_len)
+
+static func _crossed(a: float, b: float, c: float) -> bool:
+	if b >= a:
+		return a < c and c <= b
+	return c > a or c <= b   # wrapped past 1.0
 
 func blend_weights() -> Vector2:   ## (moving, run) – for tests
 	return Vector2(float(tree.get("parameters/move/blend_amount")), float(tree.get("parameters/gait/blend_amount")))
