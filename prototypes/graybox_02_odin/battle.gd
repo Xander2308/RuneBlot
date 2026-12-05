@@ -4,6 +4,7 @@ extends Node3D
 
 signal ended(victory: bool)
 signal wave_started(n: int)
+signal impact(strength: float)   ## heavy blows, lightning, fire: the camera may shake
 
 const TROOP := [
 	["leader", TroopMember.Role.LEADER, Vector3(-7, 0, 0)],
@@ -137,6 +138,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Short graybox flash where a power lands.
 func show_power_fx(power: int, at: Vector3) -> void:
+	impact.emit(0.8 if power == OdinMode.BLITZ else 0.3)
 	var colors := [Color(0.75, 0.85, 1.0), Color(0.35, 0.8, 0.3), Color(1.0, 0.85, 0.4)]
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
@@ -525,6 +527,7 @@ void fragment() {
 			done = true
 
 	func _land() -> void:
+		battle.impact.emit(0.25)
 		if _mat:
 			_mat.set_shader_parameter("burn", 1.0)
 		for a in archers:

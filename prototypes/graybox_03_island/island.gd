@@ -35,6 +35,7 @@ var loot_drop: Node3D
 var _loot_items: Array[String] = []
 var _loot_gunst := LOOT_GUNST
 var _big := false
+var _fight_base_zoom := 0.0
 var _ambush := -1
 var _after := -1.0
 var _won := false
@@ -154,6 +155,11 @@ func _process(delta: float) -> void:
 	_status.text = "Gunst %d%s" % [roundi(run_gunst), ("\nBeute: " + ", ".join(loot)) if not loot.is_empty() else ""]
 	if battle != null:
 		_fight_mark.global_position = battle.fight_centre()
+		var spread := 0.0   # frame everyone who still fights
+		for u in battle.all_units():
+			if u.alive:
+				spread = maxf(spread, u.pos2().distance_to(Vector2(_fight_mark.global_position.x, _fight_mark.global_position.z)))
+		cam.zoom = maxf(_fight_base_zoom, fight_zoom(spread))
 		if _after >= 0.0:
 			_after -= delta
 			if _after < 0.0:
@@ -283,6 +289,7 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	battle.ground = layout.walk_height
 	add_child(battle)
 	battle.ended.connect(_on_fight_ended)
+	battle.impact.connect(cam.shake)
 	troop.visible = false
 	troop.process_mode = Node.PROCESS_MODE_DISABLED
 	skin.process_mode = Node.PROCESS_MODE_DISABLED
@@ -290,9 +297,15 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	cam.target = _fight_mark
 	_walk_zoom = cam.zoom
 	cam.zoom = zoom
+	_fight_base_zoom = zoom
 	world.set_dusk(true)
 	if loot_drop != null:   # an unclaimed bundle would sit in the middle of the next fight
 		_pick_up()
+
+## Zoom that keeps a fight of this radius (m around its centre) in frame: the close-up for a
+## tight melee, wider as archers and stragglers spread out.
+func fight_zoom(spread: float) -> float:
+	return clampf((spread - 7.0) / 40.0, 0.0, 0.3)
 
 ## The moment an ambush springs: time slows for a breath, a carved banner names it, a red pulse
 ## at the screen edge, and the camera glides in instead of jumping.

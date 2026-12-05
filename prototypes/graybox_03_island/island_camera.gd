@@ -12,7 +12,9 @@ const ZOOM_RATE := 5.0
 var target: Node3D
 var layout: IslandLayout
 var zoom := 0.18          ## 0 close-up … 1 whole island
-var _calm := 0.0          ## s left of a slow, cinematic move (fight start / end)
+var _calm := 0.0
+var _trauma := 0.0        ## 0…1, decays; offset grows with its square (small hits barely move it)
+var _shake_t := 0.0          ## s left of a slow, cinematic move (fight start / end)
 var camera: Camera3D
 var _z := 0.18            ## smoothed zoom
 var _focus := Vector3.ZERO
@@ -30,6 +32,9 @@ func snap() -> void:
 	_z = zoom
 	_focus = _target_point()
 	_apply()
+
+func shake(amount: float) -> void:
+	_trauma = minf(1.0, _trauma + amount)
 
 ## The next couple of seconds the camera glides instead of following snappily.
 func glide(sec := 2.2) -> void:
@@ -51,6 +56,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			zoom_by(-0.12)
 
 func _process(delta: float) -> void:
+	_trauma = maxf(0.0, _trauma - delta * 1.6)
+	_shake_t += delta
 	var k := 0.35 if _calm > 0.0 else 1.0
 	_calm -= delta
 	_z = lerpf(_z, zoom, 1.0 - exp(-ZOOM_RATE * k * delta))
@@ -71,8 +78,9 @@ func _apply() -> void:
 		return
 	var t := _z * _z * (3.0 - 2.0 * _z)
 	var off := CLOSE_OFFSET.lerp(FAR_OFFSET, pow(_z, 1.6))
-	camera.global_position = _focus + off
-	camera.look_at(_focus + Vector3(0, lerpf(0.6, 0.0, t), 0))
+	var jolt := Vector3(sin(_shake_t * 37.0), sin(_shake_t * 41.0 + 1.3), sin(_shake_t * 29.0 + 2.1)) * _trauma * _trauma * 0.35
+	camera.global_position = _focus + off + jolt
+	camera.look_at(_focus + Vector3(0, lerpf(0.6, 0.0, t), 0) + jolt * 0.5)
 	var a := camera.attributes as CameraAttributesPractical
 	a.dof_blur_far_enabled = _z < 0.35   # only the close-up gets the miniature depth of field
 	a.dof_blur_far_distance = off.length() + 8.0

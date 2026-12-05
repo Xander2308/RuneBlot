@@ -128,6 +128,7 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 
 func _smash() -> void:
+	battle.impact.emit(0.6)
 	windup_left = -1.0
 	_disc.visible = false
 	_next_windup = battle.clock + BattleTuning.berserker_interval

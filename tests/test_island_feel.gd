@@ -150,3 +150,13 @@ func test_an_ambush_opens_with_a_short_reveal() -> void:
 	s.queue_free()
 	await tree.process_frame
 	Engine.time_scale = 1.0
+
+func test_fight_camera_widens_when_the_fight_spreads() -> void:
+	var s := await _scene()
+	s.troop.leader.global_position = IslandLayout.AMBUSHES[0][1]
+	await _frames(3)
+	var near_zoom: float = s.fight_zoom(6.0)
+	var far_zoom: float = s.fight_zoom(18.0)
+	assert_true(far_zoom > near_zoom + 0.05, "a spread-out fight is framed wider (%.2f vs %.2f)" % [far_zoom, near_zoom])
+	assert_true(near_zoom <= 0.02, "a tight melee stays in the close-up")
+	s.queue_free()
