@@ -143,9 +143,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		odin.handle_power_key(OdinMode.VALKYRIE)
 
 ## Short graybox flash where a power lands.
+## A sound in the fight's world (only with the UI: the balance sims stay silent and fast).
+func sfx(n: String, at: Variant = null, db := 0.0) -> void:
+	if with_ui:
+		Sfx.play(n, at, self, db)
+
 func show_power_fx(power: int, at: Vector3) -> void:
 	impact.emit(0.8 if power == OdinMode.BLITZ else 0.3)
 	var g := Vector3(at.x, ground_y(at.x, at.z), at.z)
+	sfx("lightning" if power == OdinMode.BLITZ else ("roots" if power == OdinMode.ROOTS else "valkyrie"), g)
 	match power:
 		OdinMode.BLITZ:
 			_fx_lightning(g)
@@ -585,6 +591,7 @@ func _galdr_tick() -> void:
 				o.weakened_until = clock + BattleTuning.galdr_time
 		m._play("cast", true)
 		_rune_circle(best.vis_pos())
+		sfx("galdr", best.vis_pos())
 
 func _rune_circle(at: Vector3) -> void:
 	if not with_ui:
@@ -685,6 +692,7 @@ func _dedicate() -> void:
 			pick = f
 	pick.mark_for_odin()
 	_spear_flight(jarl.vis_pos() + Vector3(0, 1.6, 0), pick)
+	sfx("bolt", jarl.vis_pos(), 3.0)
 
 func _spear_flight(from: Vector3, target: CombatUnit) -> void:
 	if not with_ui:
@@ -838,6 +846,7 @@ void fragment() {
 
 	func _land() -> void:
 		battle.impact.emit(0.25)
+		battle.sfx("fire", global_position)
 		if _mat:
 			_mat.set_shader_parameter("burn", 1.0)
 		for a in archers:
@@ -861,6 +870,7 @@ void fragment() {
 func show_shot(from: CombatUnit, to: CombatUnit) -> void:
 	var a := from.vis_pos() + Vector3(0, 1.0, 0)
 	var b := to.vis_pos() + Vector3(0, 1.0, 0)
+	sfx("bolt" if from.kind == "mage" else "bow", a)
 	if with_ui and not standalone:
 		_projectile(a, b, from.kind == "mage", from.team)
 		return

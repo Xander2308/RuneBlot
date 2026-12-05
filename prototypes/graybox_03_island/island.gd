@@ -108,7 +108,15 @@ func _ready() -> void:
 	cam.layout = layout
 	add_child(cam)
 	_hud()
+	_ambience()
 	toast("Führe den Trupp ins Dorf im Osten\nOdins Raben zeigen Abstecher mit Beute", 6.0)
+
+## Wind over the island, the sea all round, a crackle at every camp fire.
+func _ambience() -> void:
+	Sfx.loop("amb_wind", self)
+	Sfx.loop("amb_sea", self)
+	for l in world._fire_lights:
+		Sfx.loop("amb_fire", self, l.global_position)
 
 func _hud() -> void:
 	var cl := CanvasLayer.new()
@@ -440,6 +448,8 @@ func fight_zoom(spread: float) -> float:
 ## The moment an ambush springs: time slows for a breath, a carved banner names it, a red pulse
 ## at the screen edge, and the camera glides in instead of jumping.
 func _reveal(title: String, sub: String) -> void:
+	Sfx.play("horn", null, self)
+	Sfx.play("drum", null, self, 2.0)
 	Engine.time_scale = REVEAL_SLOWMO
 	get_tree().create_timer(REVEAL_TIME, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
 	cam.glide()
@@ -643,6 +653,7 @@ func _spot_near(lead: Vector3, taken: Array[Vector3]) -> Vector3:
 
 func _on_fight_ended(victory: bool) -> void:
 	_won = victory
+	Sfx.play("victory" if victory else "defeat", null, self)
 	_after = AFTER_FIGHT
 
 func _after_fight() -> void:
@@ -721,6 +732,7 @@ func _drop_loot(at: Vector3, pieces: int, gunst: float) -> void:
 
 func _pick_up() -> void:
 	loot.append_array(_loot_items)
+	Sfx.play("loot", null, self)
 	run_gunst = minf(Gunst.MAX, run_gunst + _loot_gunst)
 	toast("Beute: %s · +%d Gunst" % [", ".join(_loot_items), roundi(_loot_gunst)])
 	loot_drop.queue_free()

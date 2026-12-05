@@ -266,6 +266,9 @@ func take_damage(amount: float, from: CombatUnit) -> void:
 		amount -= absorbed
 	hp -= amount
 	_flash()
+	var ranged := from != null and is_instance_valid(from) and from.attack_range > 3.0
+	var metal := shield_wall or kind in ["shield", "leader"] or amount <= 0.0   # a blocked blow rings on the shield
+	battle.sfx("arrow_hit" if ranged else ("hit_metal" if metal else "hit_flesh"), vis_pos() + Vector3(0, 1.0, 0))
 	if model != null and amount > 0.0:
 		LookA.blood_burst(vis_pos() + Vector3(0, height * 0.6, 0), battle)
 	if from:
@@ -311,6 +314,7 @@ func _die(from: CombatUnit) -> void:
 	if _ring:
 		_ring.visible = false
 	_mat.albedo_color = _base_color().darkened(0.45)
+	battle.sfx("death", vis_pos(), 2.0 if kind == "berserker" else 0.0)
 	battle.on_death(self, from)
 	died.emit(self)
 
@@ -518,6 +522,8 @@ func _personal_space() -> Vector2:
 func _attack(t: CombatUnit) -> void:
 	var clip := _attack_clip()
 	_play(clip, true)
+	if attack_range <= 3.0:
+		battle.sfx("swing", vis_pos())
 	_hit_target = t
 	_hit_at = battle.clock + maxf(CharFactory.hit_time(MODEL_FOR.get(kind, "warrior"), clip), 0.0) * (1.0 if model != null else 0.0)
 	if model == null:

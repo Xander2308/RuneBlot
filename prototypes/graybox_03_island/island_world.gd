@@ -780,6 +780,8 @@ func _gate() -> void:
 
 ## Only the leaves (wave 2 bursts in); the way stays shut until open_gate().
 func swing_gate(open: bool) -> void:
+	if open and not _gate_leaves.is_empty() and _gate_leaves[0].is_inside_tree():
+		Sfx.play("gate", _gate_leaves[0].global_position, self)
 	for k in _gate_leaves.size():   # both leaves swing outward, to the east
 		var tw := create_tween()
 		var to := (1.35 if k == 0 else -1.35) if open else 0.0
