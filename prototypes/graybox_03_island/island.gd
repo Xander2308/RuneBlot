@@ -58,6 +58,7 @@ var _won := false
 var _walk_zoom := 0.18
 var _fight_mark: Node3D
 var _status: Label
+var _ring: Control
 var _help: Label
 var reveal_banner: Control
 const REVEAL_SLOWMO := 0.35
@@ -131,12 +132,18 @@ func _hud() -> void:
 	_toast.size = Vector2(1000, 90)
 	_toast.modulate.a = 0.0
 	cl.add_child(_toast)
-	_status = _label(UiArt.body_font(), 18, UiArt.BONE)
-	_status.anchor_left = 1.0
-	_status.anchor_right = 1.0
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_status.position = Vector2(-620, 16)
-	_status.size = Vector2(600, 60)
+	_ring = BattleHud.GunstRing.new()   # the same carved Gunst ring as in a fight, so Gunst reads as one thing
+	_ring.anchor_left = 0.5
+	_ring.anchor_right = 0.5
+	_ring.position = Vector2(-60, 10)
+	_ring.size = Vector2(120, 120)
+	cl.add_child(_ring)
+	_status = _label(UiArt.body_font(), 18, UiArt.BONE)   # the loot so far
+	_status.anchor_left = 0.5
+	_status.anchor_right = 0.5
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.position = Vector2(-400, 132)
+	_status.size = Vector2(800, 30)
 	cl.add_child(_status)
 
 func _label(font: Font, size: int, col: Color) -> Label:
@@ -198,10 +205,13 @@ func _process(delta: float) -> void:
 	_toast.modulate.a = clampf(_toast_t, 0.0, 1.0)
 	_status.visible = battle == null
 	_help.visible = battle == null   # the battle HUD brings its own key line
-	_toast.position.y = 190 if battle != null else 70   # below the Gunst ring and the Odin prompt
+	_toast.position.y = 190 if battle != null else 160   # below the Gunst ring (and the Odin prompt in a fight)
 	world.see_through(cam._focus, 3.4 * (1.0 - smoothstep(0.15, 0.4, cam.zoom)))
 	world.update_house_fade(cam.camera.global_position, cam._focus, delta)
-	_status.text = "Gunst %d%s" % [roundi(run_gunst), ("\nBeute: " + ", ".join(loot)) if not loot.is_empty() else ""]
+	_status.text = ("Beute: " + ", ".join(loot)) if not loot.is_empty() else ""
+	_ring.visible = battle == null
+	_ring.value = run_gunst / Gunst.MAX
+	_ring.number = roundi(run_gunst)
 	if battle != null:
 		_fight_mark.global_position = battle.fight_centre() + FIGHT_FRAME_SHIFT
 		var spread := 0.0   # frame everyone who still fights
