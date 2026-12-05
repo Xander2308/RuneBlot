@@ -683,9 +683,9 @@ func _after_fight() -> void:
 	_spawn_troop(leader_pos)
 	var ms := troop.members()
 	var taken: Array[Vector3] = [leader_pos]
-	for i in mini(ms.size(), spots.size()):
-		var p: Vector3 = spots[i]
-		if not layout.walkable(p.x, p.z) or not stands_with(leader_pos, p):   # pushed over an edge in the melee
+	for i in ms.size():   # from where they stood – or, if that was over an edge or in a rock, beside the leader
+		var p: Vector3 = spots[i] if i < spots.size() else Vector3(ms[i].global_position.x, 0, ms[i].global_position.z)
+		if not layout.walkable(p.x, p.z) or not stands_with(leader_pos, p) or not _free(p, taken):
 			p = _spot_near(leader_pos, taken)
 		taken.append(p)
 		ms[i].global_position = p
