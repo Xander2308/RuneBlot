@@ -24,6 +24,8 @@ const C_TRUNK := Color(0.38, 0.25, 0.15)
 const C_BOULDER := Color(0.62, 0.6, 0.6)
 const C_FOAM := Color(0.95, 0.96, 0.97)
 const C_SEA := Color(0.2, 0.43, 0.69)
+const C_SEA_DEEP := Color(0.08, 0.21, 0.36)      # open water: deeper, quieter than the old cartoon blue
+const C_SEA_SHALLOW := Color(0.2, 0.5, 0.58)   # over the shelf round the island
 
 const WATER_SHADER := """
 shader_type spatial;
@@ -516,8 +518,13 @@ func _sea() -> void:
 		var a := pts[tris[i]]
 		var b := pts[tris[i + 1]]
 		var c := pts[tris[i + 2]]
-		var col := _vary(C_SEA, 0.11)
-		col = col.lerp(Color(0.3, 0.52, 0.76), clampf(_noise.get_noise_2d(a.x * 0.03, a.y * 0.03), 0.0, 0.4))
+		var col := _vary(C_SEA_DEEP, 0.08)
+		col = col.lerp(C_SEA, clampf(_noise.get_noise_2d(a.x * 0.03, a.y * 0.03) + 0.1, 0.0, 0.35))
+		# depth from the sea floor under it: turquoise over the shelf round the island, darker out at sea
+		var m := (a + b + c) / 3.0
+		var floor_h := layout.height(m.x, m.y)
+		var shelf := clampf(inverse_lerp(-11.0, -1.0, floor_h), 0.0, 1.0)
+		col = col.lerp(_vary(C_SEA_SHALLOW, 0.05), shelf * 0.85)
 		_tri(st, Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), Vector3(c.x, 0, c.y), col, Vector3.UP)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
@@ -1210,7 +1217,7 @@ func _rocks() -> void:
 		if layout.height(p.x, p.y) > -2.0:
 			continue
 		var r := _rng.randf_range(1.0, 2.6)
-		_stone(st, Vector3(p.x, -0.2, p.y), r, C_BOULDER.darkened(0.08), false)
+		_stone(st, Vector3(p.x, -0.4, p.y), r, C_BOULDER.darkened(0.38), false)   # wet, dark sea rock
 	_mesh(st, true).material_override = _see_mat()
 	for sp in [[Vector3(-70, 0, 22), 9.0, 0.7], [Vector3(58, 0, 48), 7.0, 2.3]]:
 		var n: Node3D = (load("res://assets/models/island/cliff_tile.glb") as PackedScene).instantiate()
@@ -1317,6 +1324,7 @@ func _animals() -> void:
 				n.position.y += kd[1] * 0.5   # Meshy models are centred
 				_block_round(Vector3(q.x, 0, q.y), 0.6)
 
+const SHIP_FLOAT := 0.265   ## × scale: lifts a longship so its hull rides on the waves
 ## Longships in the bay by the docks and one under sail further out.
 func _ships() -> void:
 	var path := "res://assets/models/island/longship.glb"
@@ -1324,13 +1332,15 @@ func _ships() -> void:
 		return
 	for sh in [[Vector3(19, 0, -34), 2.6, 15.0], [Vector3(11, 0, -44), 2.2, 14.0], [Vector3(24, 0, -60), 1.0, 15.0]]:
 		var n: Node3D = (load(path) as PackedScene).instantiate()
-		n.position = sh[0] + Vector3(0, 0.6, 0)
+		# the model spans y −0.30…+0.30 (keel to masthead): float the hull, not just the sail
+		var line: float = SHIP_FLOAT * sh[2]
+		n.position = sh[0] + Vector3(0, line, 0)
 		n.rotation.y = sh[1]
 		n.scale = Vector3.ONE * sh[2]
 		add_child(n)
 		var bob := n.create_tween().set_loops()
-		bob.tween_property(n, "position:y", 0.35, 2.2).set_trans(Tween.TRANS_SINE)
-		bob.tween_property(n, "position:y", 0.6, 2.2).set_trans(Tween.TRANS_SINE)
+		bob.tween_property(n, "position:y", line - 0.25, 2.2).set_trans(Tween.TRANS_SINE)
+		bob.tween_property(n, "position:y", line, 2.2).set_trans(Tween.TRANS_SINE)
 
 var ravens := {}        ## detour ambush name → raven on its post (lures off the main path)
 var goal_beacon: Node3D
