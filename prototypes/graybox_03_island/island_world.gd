@@ -261,9 +261,9 @@ func _apply_light() -> void:
 	_env.fog_density = lerpf(DAY.fog_d, DUSK.fog_d, t)
 	_env.tonemap_exposure = lerpf(DAY["exp"], DUSK["exp"], t)
 	if LookA.is_web():   # the browser renderer has no SSAO and lights brighter: tone it to match desktop
-		_sun.light_energy *= 0.72
-		_env.ambient_light_energy *= 0.78
-		_env.tonemap_exposure *= 0.9
+		_sun.light_energy *= lerpf(0.72, 1.0, t)       # …but at dusk it lacks the fill: lift the shadows
+		_env.ambient_light_energy *= lerpf(0.78, 1.35, t)
+		_env.tonemap_exposure *= lerpf(0.9, 1.2, t)
 		_env.adjustment_saturation = 0.88
 	for l in _fire_lights:
 		l.light_energy = l.get_meta("base") * lerpf(DAY.fire, DUSK.fire, t)

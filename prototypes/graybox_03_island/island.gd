@@ -319,6 +319,7 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	var lp := troop.leader.global_position
 	var lead := Vector3(lp.x, 0, lp.z)
 	_fight_start = lead
+	_toast_t = 0.0   # the reveal banner speaks now
 	var troop_spec: Array = [["leader", TroopMember.Role.LEADER, lead]]
 	var placed: Array[Vector3] = [lead]
 	var foe := Vector3.ZERO
