@@ -405,7 +405,7 @@ func _form_up(delta: float) -> void:
 			rotation.y = atan2(-d.x, -d.y)
 		_play("idle")
 		return
-	var v := to.normalized() * minf(speed * 0.85, to.length() / maxf(delta, 0.001))
+	var v := to.normalized() * minf(speed * 1.1, to.length() / maxf(delta, 0.001))
 	collision_mask = 1   # comrades crossing each other's way do not block the form-up
 	velocity = Vector3(v.x, 0, v.y)
 	move_and_slide()

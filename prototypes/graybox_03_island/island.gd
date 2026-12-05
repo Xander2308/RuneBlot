@@ -42,6 +42,9 @@ var _walk_zoom := 0.18
 var _fight_mark: Node3D
 var _status: Label
 var _help: Label
+var reveal_banner: Control
+const REVEAL_SLOWMO := 0.35
+const REVEAL_TIME := 0.9   ## s real time of slow motion
 var _rng := RandomNumberGenerator.new()
 
 ## Calmer, heavier walking than the Graybox-1 test field (playtest 05.12.): [key, island value]
@@ -64,6 +67,7 @@ func _enter_tree() -> void:
 	TroopMember.turn_speed = MEMBER_TURN
 
 func _exit_tree() -> void:   # Graybox 1 keeps its own feel
+	Engine.time_scale = 1.0
 	_feel_users -= 1
 	if _feel_users > 0:
 		return
@@ -190,7 +194,7 @@ func _start_ambush(k: int) -> void:
 	_big = false
 	_begin_fight(11 + k, enemy_spec, spots[spots.size() - 1] if a[4] else null, [], FIGHT_ZOOM)
 	world.clear_marker(a[0])
-	toast("Hinterhalt · %s!" % a[0])
+	_reveal("Hinterhalt", a[0])
 
 ## The big fight: wave 1 lined up on the far side of the arena, wave 2 with the berserker
 ## breaking in through the palisade gate.
@@ -217,7 +221,7 @@ func _start_big_fight() -> void:
 		world.swing_gate(true)
 		toast("Das Tor bricht auf · der Berserker kommt!"))
 	world.clear_marker("big")
-	toast("Der große Kampf")
+	_reveal("Der große Kampf", "Zwei Wellen · der Berserker wartet")
 
 ## Rows facing `facing` (the troop's direction), centred on `centre`, each spot reachable from `from`.
 func formation_spots(centre: Vector3, facing: Vector3, count: int, from: Vector3) -> Array[Vector3]:
@@ -241,12 +245,26 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	var lead := Vector3(lp.x, 0, lp.z)
 	var troop_spec: Array = [["leader", TroopMember.Role.LEADER, lead]]
 	var placed: Array[Vector3] = [lead]
-	for m in troop.members():   # the troop spreads out into fighting distance around the leader
+	var foe := Vector3.ZERO
+	for e in enemy_spec:
+		foe += e[1]
+	var threat := (foe / maxf(enemy_spec.size(), 1) - lead)
+	threat.y = 0.0
+	threat = threat.normalized() if threat.length() > 0.1 else Vector3.FORWARD
+	var slots := battle_line(lead, threat)
+	var front_i := 0
+	var back_i := 0
+	for m in troop.members():   # a battle line toward the enemy: shields and warriors in front, bows and staff behind
 		var now := Vector3(m.global_position.x, 0, m.global_position.z)
 		var with_us := now.distance_to(lead) < 7.0 and stands_with(lead, now)
-		var p := lead + (now - lead) * SPREAD
-		if p.distance_to(lead) > 7.0 or not stands_with(lead, p) or not _free(p, placed):
-			p = _spot_near(lead, placed)
+		var front := m.role in [TroopMember.Role.SHIELD, TroopMember.Role.WARRIOR]
+		var p: Vector3 = slots.front[front_i] if front else slots.back[back_i]
+		if front:
+			front_i += 1
+		else:
+			back_i += 1
+		if not stands_with(lead, p) or not _free(p, placed):
+			p = _spot_toward(lead, threat * (1.0 if front else -1.0), placed)
 		placed.append(p)
 		# whoever walks with the leader starts from where it stands; a straggler joins at its place
 		troop_spec.append([KIND_FOR[m.role], m.role, p, now] if with_us else [KIND_FOR[m.role], m.role, p])
@@ -254,7 +272,7 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	battle.standalone = false
 	battle.with_ui = true
 	battle.seed = seed
-	battle.start_delay = 1.8   # time to walk to the fighting places
+	battle.start_delay = 2.2   # time to walk to the fighting places
 	battle.troop_spec = troop_spec
 	battle.enemy_spec = enemy_spec
 	battle.berserker_at = berserker_at
@@ -274,6 +292,83 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	world.set_dusk(true)
 	if loot_drop != null:   # an unclaimed bundle would sit in the middle of the next fight
 		_pick_up()
+
+## The moment an ambush springs: time slows for a breath, a carved banner names it, a red pulse
+## at the screen edge, and the camera glides in instead of jumping.
+func _reveal(title: String, sub: String) -> void:
+	Engine.time_scale = REVEAL_SLOWMO
+	get_tree().create_timer(REVEAL_TIME, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
+	cam.glide()
+	if reveal_banner == null:
+		reveal_banner = _make_banner()
+	var t: Label = reveal_banner.get_node("Title")
+	var st: Label = reveal_banner.get_node("Sub")
+	t.text = title.to_upper()
+	st.text = sub
+	reveal_banner.visible = true
+	reveal_banner.modulate.a = 0.0
+	reveal_banner.scale = Vector2(1.15, 1.15)
+	var tw := reveal_banner.create_tween().set_ignore_time_scale(true)
+	tw.tween_property(reveal_banner, "modulate:a", 1.0, 0.15)
+	tw.parallel().tween_property(reveal_banner, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(1.3)
+	tw.tween_property(reveal_banner, "modulate:a", 0.0, 0.45)
+	tw.tween_callback(func(): reveal_banner.visible = false)
+	var pulse: ColorRect = reveal_banner.get_node("../Pulse")
+	pulse.visible = true
+	var pm := pulse.material as ShaderMaterial
+	pm.set_shader_parameter("amount", 1.0)
+	var tp := pulse.create_tween().set_ignore_time_scale(true)
+	tp.tween_method(func(v: float): pm.set_shader_parameter("amount", v), 1.0, 0.0, 1.2)
+	tp.tween_callback(func(): pulse.visible = false)
+
+func _make_banner() -> Control:
+	var cl := CanvasLayer.new()
+	cl.layer = 3
+	add_child(cl)
+	var pulse := ColorRect.new()   # red vignette at the edges
+	pulse.name = "Pulse"
+	pulse.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pulse.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = """
+shader_type canvas_item;
+uniform float amount = 0.0;
+void fragment() {
+	vec2 d = UV - 0.5;
+	float v = smoothstep(0.28, 0.75, length(d * vec2(1.0, 0.75)));
+	COLOR = vec4(0.55, 0.04, 0.02, v * amount * 0.65);
+}
+"""
+	pulse.material = sm
+	pulse.visible = false
+	cl.add_child(pulse)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	root.position = Vector2(-380, 150)
+	root.size = Vector2(760, 130)
+	root.pivot_offset = Vector2(380, 65)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl.add_child(root)
+	var plank := Panel.new()   # carved wood board like the rest of the UI
+	plank.add_theme_stylebox_override("panel", UiArt.wood_style())
+	plank.set_anchors_preset(Control.PRESET_FULL_RECT)
+	plank.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(plank)
+	var t := _label(UiArt.title_font(), 54, UiArt.GOLD)
+	t.name = "Title"
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.position = Vector2(0, 8)
+	t.size = Vector2(760, 70)
+	root.add_child(t)
+	var st := _label(UiArt.body_font(), 24, UiArt.BONE)
+	st.name = "Sub"
+	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	st.position = Vector2(0, 78)
+	st.size = Vector2(760, 40)
+	root.add_child(st)
+	return root
 
 ## Where the enemies break out: an arc of walkable ground on the troop's terrace, 7–10 m away,
 ## each spot reachable in a straight line (no cliff or blocker between). Last spot: the arc's middle.
@@ -352,6 +447,35 @@ func _no_blocker(a: Vector3, b: Vector3) -> bool:
 	var rq := PhysicsRayQueryParameters3D.create(Vector3(a.x, 0.7, a.z), Vector3(b.x, 0.7, b.z), 1)
 	return space.intersect_ray(rq).is_empty()
 
+## Slots of the battle line around the leader: four in front (shields at the centre, warriors on
+## the wings), three behind (the völva in the middle, archers on the flanks).
+func battle_line(lead: Vector3, threat: Vector3) -> Dictionary:
+	var side := Vector3(-threat.z, 0, threat.x)
+	var front: Array[Vector3] = []
+	for x in [-0.5, 0.5, -1.5, 1.5]:   # members order: shield, shield, warrior, warrior
+		front.append(lead + threat * 2.4 + side * x * GAP * 1.15)
+	var back: Array[Vector3] = []
+	for x in [0.0, -1.2, 1.2]:   # völva, archer, archer
+		back.append(lead - threat * 2.4 + side * x * GAP * 1.3)
+	return {"front": front, "back": back}
+
+## The free spot nearest to a wanted direction from the leader (front or back of the line).
+func _spot_toward(lead: Vector3, dir: Vector3, taken: Array[Vector3]) -> Vector3:
+	var best := Vector3.INF
+	var best_score := -INF
+	for ring: float in [2.0, 3.2, 4.4]:
+		for i in 16:
+			var ang := TAU * i / 16.0
+			var off := Vector3(cos(ang), 0, sin(ang)) * ring
+			var p := lead + off
+			if not _free(p, taken) or not stands_with(lead, p):
+				continue
+			var score := off.normalized().dot(dir) - ring * 0.15
+			if score > best_score:
+				best_score = score
+				best = p
+	return best if best != Vector3.INF else _spot_near(lead, taken)
+
 func _free_e(p: Vector3, taken: Array[Vector3]) -> bool:
 	for q in taken:
 		if q.distance_to(p) < ENEMY_GAP:
@@ -411,6 +535,7 @@ func _after_fight() -> void:
 		ms[i].global_position = spots[i]
 	cam.target = troop.leader
 	cam.zoom = _walk_zoom
+	cam.glide(1.6)
 	world.set_dusk(false)
 	if _big:
 		world.open_gate()

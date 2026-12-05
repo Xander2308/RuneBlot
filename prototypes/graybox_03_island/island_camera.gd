@@ -12,6 +12,7 @@ const ZOOM_RATE := 5.0
 var target: Node3D
 var layout: IslandLayout
 var zoom := 0.18          ## 0 close-up … 1 whole island
+var _calm := 0.0          ## s left of a slow, cinematic move (fight start / end)
 var camera: Camera3D
 var _z := 0.18            ## smoothed zoom
 var _focus := Vector3.ZERO
@@ -30,6 +31,10 @@ func snap() -> void:
 	_focus = _target_point()
 	_apply()
 
+## The next couple of seconds the camera glides instead of following snappily.
+func glide(sec := 2.2) -> void:
+	_calm = sec
+
 func zoom_by(d: float) -> void:
 	zoom = clampf(zoom + d, 0.0, 1.0)
 
@@ -46,8 +51,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			zoom_by(-0.12)
 
 func _process(delta: float) -> void:
-	_z = lerpf(_z, zoom, 1.0 - exp(-ZOOM_RATE * delta))
-	_focus = _focus.lerp(_target_point(), 1.0 - exp(-FOLLOW * delta))
+	var k := 0.35 if _calm > 0.0 else 1.0
+	_calm -= delta
+	_z = lerpf(_z, zoom, 1.0 - exp(-ZOOM_RATE * k * delta))
+	_focus = _focus.lerp(_target_point(), 1.0 - exp(-FOLLOW * k * delta))
 	_apply()
 
 ## The leader (at the height it stands on) close up; the island centre when zoomed out.

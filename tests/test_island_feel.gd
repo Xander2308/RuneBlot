@@ -107,3 +107,46 @@ func test_no_tall_tree_hides_the_path_from_the_camera() -> void:
 	assert_true(w.blocks_view(Vector2(-20, 36 + 3)), "3 m south of the forest path a tree stands in the camera's way")
 	assert_false(w.blocks_view(Vector2(-20, 36 - 6)), "north of a path is fine")
 	s.queue_free()
+
+func test_the_troop_forms_a_battle_line_toward_the_enemy() -> void:
+	var s := await _scene()
+	var a: Vector3 = IslandLayout.AMBUSHES[0][1]
+	s.troop.leader.global_position = a
+	await _frames(2)
+	var b: Battle = s.battle
+	var foe := Vector2.ZERO
+	for e in b.living(CombatUnit.Team.ENEMY):
+		foe += e.pos2()
+	foe /= b.living(CombatUnit.Team.ENEMY).size()
+	var lead := Vector2(a.x, a.z)
+	var dir := (foe - lead).normalized()
+	var front := 0.0
+	var back := 0.0
+	var nf := 0
+	var nb := 0
+	for i in b.troop_spec.size():
+		var spec: Array = b.troop_spec[i]
+		var p := Vector2(spec[2].x, spec[2].z)
+		var depth := (p - lead).dot(dir)   # how far toward the enemy
+		if spec[1] in [TroopMember.Role.SHIELD, TroopMember.Role.WARRIOR]:
+			front += depth
+			nf += 1
+		elif spec[1] in [TroopMember.Role.ARCHER, TroopMember.Role.MAGE]:
+			back += depth
+			nb += 1
+	assert_true(front / nf > back / nb + 1.5, "shields and warriors stand in front of archers and the völva (front %.1f, back %.1f)" % [front / nf, back / nb])
+	assert_true(front / nf > 0.5, "the front line faces the enemy")
+	s.queue_free()
+
+func test_an_ambush_opens_with_a_short_reveal() -> void:
+	var s := await _scene()
+	s.troop.leader.global_position = IslandLayout.AMBUSHES[0][1]
+	await _frames(2)
+	assert_true(Engine.time_scale < 0.6, "a moment of slow motion as the ambush springs (%.2f)" % Engine.time_scale)
+	assert_true(s.reveal_banner != null and s.reveal_banner.visible, "a carved banner names the ambush")
+	for i in 300:
+		await tree.process_frame
+	assert_near(Engine.time_scale, 1.0, 0.001, "then time runs normally again")
+	s.queue_free()
+	await tree.process_frame
+	Engine.time_scale = 1.0
