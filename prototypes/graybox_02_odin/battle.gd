@@ -551,6 +551,9 @@ void fragment() {
 func show_shot(from: CombatUnit, to: CombatUnit) -> void:
 	var a := from.vis_pos() + Vector3(0, 1.0, 0)
 	var b := to.vis_pos() + Vector3(0, 1.0, 0)
+	if with_ui and not standalone:
+		_projectile(a, b, from.kind == "mage", from.team)
+		return
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.05, 0.05, a.distance_to(b))
@@ -569,6 +572,46 @@ func show_shot(from: CombatUnit, to: CombatUnit) -> void:
 	if a.distance_to(b) > 0.01:
 		mi.look_at(b, Vector3.UP)
 	get_tree().create_timer(0.12).timeout.connect(mi.queue_free)
+
+## A visible arrow (slight arc) or the völva's blue bolt flying to the target.
+func _projectile(a: Vector3, b: Vector3, bolt: bool, team: CombatUnit.Team) -> void:
+	var mi := MeshInstance3D.new()
+	var m := StandardMaterial3D.new()
+	if bolt:
+		var sm := SphereMesh.new()
+		sm.radius = 0.13
+		sm.height = 0.26
+		sm.radial_segments = 8
+		sm.rings = 4
+		m.albedo_color = Color(0.55, 0.88, 1.0)
+		m.emission_enabled = true
+		m.emission = Color(0.4, 0.8, 1.0)
+		m.emission_energy_multiplier = 3.0
+		sm.material = m
+		mi.mesh = sm
+	else:
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.035, 0.035, 0.75)
+		m.albedo_color = Color(0.85, 0.78, 0.6) if team == CombatUnit.Team.TROOP else Color(0.6, 0.45, 0.35)
+		m.emission_enabled = true   # a faint glint so it reads at dusk
+		m.emission = m.albedo_color
+		m.emission_energy_multiplier = 0.6
+		bm.material = m
+		mi.mesh = bm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	var d := a.distance_to(b)
+	var arc := d * (0.02 if bolt else 0.09)
+	var pos_at := func(k: float) -> Vector3: return a.lerp(b, k) + Vector3(0, sin(k * PI) * arc, 0)
+	mi.global_position = a
+	var tw := create_tween()
+	tw.tween_method(func(k: float):
+		var p: Vector3 = pos_at.call(k)
+		var q: Vector3 = pos_at.call(minf(k + 0.05, 1.0))
+		mi.global_position = p
+		if p.distance_to(q) > 0.001:
+			mi.look_at(q, Vector3.UP), 0.0, 1.0, maxf(d / (22.0 if bolt else 30.0), 0.05))
+	tw.tween_callback(mi.queue_free)
 
 func _build_arena() -> void:
 	if with_ui:
