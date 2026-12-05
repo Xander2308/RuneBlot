@@ -84,6 +84,17 @@ void fragment() {
 	lead.add_child(leader_ring)
 
 var _prev := {}
+var _prev_yaw := {}
+
+## Lean into turns a little: the body rolls toward the inside of the curve.
+func _lean(n: Node3D, model: Node3D, delta: float) -> void:
+	var yaw := n.rotation.y
+	var rate := 0.0
+	if _prev_yaw.has(n) and delta > 0.0:
+		rate = angle_difference(_prev_yaw[n], yaw) / delta
+	_prev_yaw[n] = yaw
+	var want := clampf(rate * 0.035, -0.14, 0.14)
+	model.rotation.z = lerpf(model.rotation.z, want, 1.0 - exp(-8.0 * delta))
 
 ## How fast a figure really moves over the ground (pushing against a wall is not walking).
 func _ground_speed(n: Node3D, delta: float) -> float:
@@ -102,6 +113,7 @@ func _physics_process(delta: float) -> void:
 	leader_model.position.y = lift
 	leader_ring.position.y = lift + 0.04
 	_leader_loco.update(_ground_speed(troop.leader, delta), delta)
+	_lean(troop.leader, leader_model, delta)
 	var ms := troop.members()
 	for k in mini(ms.size(), _models.size()):
 		var m := ms[k]
@@ -110,3 +122,4 @@ func _physics_process(delta: float) -> void:
 		var sp := _ground_speed(m, delta)
 		if _locos[k] != null:
 			_locos[k].update(sp, delta)
+		_lean(m, _models[k], delta)
