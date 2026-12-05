@@ -32,6 +32,45 @@ func setup(t: Team, k: String, r: TroopMember.Role, b: Battle) -> void:
 func _base_color() -> Color:
 	return Color(0.45, 0.08, 0.08)
 
+var raging := false
+var exhausted := false
+var _rage_until := -1.0
+var _exhaust_until := -1.0
+var _base_speed := -1.0
+
+## Berserksgangr (mechanics only): below half health he rages – faster, nothing stops him –
+## then collapses exhausted: slow, takes double damage.
+func take_damage(amount: float, from: CombatUnit) -> void:
+	super.take_damage(amount, from)
+	if alive and battle.mechanics and not raging and not exhausted and _rage_until < 0.0 and hp < max_hp * 0.5:
+		raging = true
+		_rage_until = battle.clock + BattleTuning.rage_time
+		_base_speed = speed
+		speed *= BattleTuning.rage_speed
+		stunned_until = -1.0
+		rooted_until = -1.0
+
+func _damage_mult(from: CombatUnit) -> float:
+	return 2.0 if exhausted else super._damage_mult(from)
+
+func _status_text() -> String:
+	if raging:
+		return "Raserei!"
+	if exhausted:
+		return "erschöpft"
+	return super._status_text()
+
+func _rage_tick() -> void:
+	if raging and battle.clock >= _rage_until:
+		raging = false
+		exhausted = true
+		_exhaust_until = battle.clock + BattleTuning.exhaust_time
+		speed = _base_speed * 0.5
+		interrupt()
+	elif exhausted and battle.clock >= _exhaust_until:
+		exhausted = false
+		speed = _base_speed
+
 func start_windup() -> void:
 	windup_left = BattleTuning.berserker_windup
 	_disc.visible = true
@@ -46,10 +85,14 @@ func interrupt() -> void:
 		_play("hit", true)
 
 func apply_stun(sec: float) -> void:
+	if raging:
+		return   # neither fire nor iron
 	super.apply_stun(sec)
 	interrupt()
 
 func apply_root(sec: float) -> void:
+	if raging:
+		return
 	super.apply_root(sec)
 	interrupt()
 
@@ -61,6 +104,7 @@ func _die(from: CombatUnit) -> void:
 func _physics_process(delta: float) -> void:
 	if not alive or battle == null:
 		return
+	_rage_tick()
 	if windup_left >= 0.0:
 		_hp_front.scale.x = clampf(hp / max_hp, 0.0, 1.0)
 		_hp_front.position.x = -0.45 * (1.0 - _hp_front.scale.x)
@@ -76,7 +120,7 @@ func _physics_process(delta: float) -> void:
 		if windup_left <= 0.0:
 			_smash()
 		return
-	if battle.started and not battle.is_over and battle.clock >= _next_windup and not is_stunned():
+	if battle.started and not battle.is_over and battle.clock >= _next_windup and not is_stunned() and not exhausted:
 		var near := battle.nearest_enemy_of(self)
 		if near and near.pos2().distance_to(pos2()) < BattleTuning.berserker_radius + 2.0:
 			start_windup()

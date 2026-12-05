@@ -41,6 +41,11 @@ var ground: Callable  ## (x, z) -> height of the ground figures stand on; empty:
 ## Reinforcements: [[enemy_spec, berserker_at or null], …]; the next one comes when the enemies
 ## are down to wave_at fighters. The fight is only won when every wave is beaten.
 var waves: Array = []
+var mechanics := false  ## unit mechanics package A (Skjaldborg, fire arrows, berserksgangr, Odin's spear)
+var fire_interval := BattleTuning.fire_interval
+var fire_zone: FireZone
+var _next_fire := -1.0
+var _dedicated_done := false
 var personal_space := 0.0  ## m fighters keep from their own side (0: off, the Graybox-2 field)
 var wave_at := 2
 var wave := 0
@@ -163,6 +168,11 @@ func restart() -> void:
 	gunst = Gunst.new()
 	gunst.value = BattleTuning.gunst_start if gunst_start < 0.0 else gunst_start
 	wave = 0
+	_next_fire = -1.0
+	_dedicated_done = false
+	if fire_zone:
+		fire_zone.queue_free()
+		fire_zone = null
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	for t in troop_spec:   # optional 4th entry: where the fighter stands now (walks to its place first)
@@ -261,6 +271,8 @@ func _physics_process(delta: float) -> void:
 		started = true
 	if started and not is_over:
 		clock += delta * world_speed
+		if mechanics:
+			_mechanics_tick(delta)
 		var troop_alive := living(CombatUnit.Team.TROOP).size()
 		var enemy_alive := living(CombatUnit.Team.ENEMY).size()
 		if troop_alive > 0 and wave < waves.size() and enemy_alive <= wave_at:
@@ -284,6 +296,15 @@ func living(team: CombatUnit.Team) -> Array[CombatUnit]:
 
 func nearest_enemy_of(u: CombatUnit) -> CombatUnit:
 	var other := CombatUnit.Team.ENEMY if u.team == CombatUnit.Team.TROOP else CombatUnit.Team.TROOP
+	if mechanics and u.team == CombatUnit.Team.ENEMY and u.attack_range <= 3.0:   # a shield wall draws the blows
+		var wall: CombatUnit = null
+		var wd := BattleTuning.taunt_radius
+		for t in living(other):
+			if t.shield_wall and t.pos2().distance_to(u.pos2()) < wd:
+				wd = t.pos2().distance_to(u.pos2())
+				wall = t
+		if wall:
+			return wall
 	var best: CombatUnit = null
 	var best_d := INF
 	for e in living(other):
@@ -314,6 +335,216 @@ func on_hit(attacker: CombatUnit, _victim: CombatUnit) -> void:
 func on_death(unit: CombatUnit, _killer: CombatUnit) -> void:
 	if unit.team == CombatUnit.Team.ENEMY:
 		gunst.add(BattleTuning.gunst_per_kill)
+		if unit.dedicated:
+			gunst.add(BattleTuning.gunst_dedicated)
+			_float_text(unit.vis_pos() + Vector3(0, 2.4, 0), "+%d Gunst · Odin nimmt ihn" % roundi(BattleTuning.gunst_dedicated), Color(1.0, 0.82, 0.35))
+
+# ---------------------------------------------------------------- unit mechanics (package A)
+
+func _mechanics_tick(delta: float) -> void:
+	for u in living(CombatUnit.Team.TROOP):   # Skjaldborg
+		if u.kind != "shield":
+			continue
+		var wall := false
+		for o in living(CombatUnit.Team.TROOP):
+			if o != u and o.kind == "shield" and o.pos2().distance_to(u.pos2()) <= BattleTuning.shield_wall_dist:
+				wall = true
+		u.shield_wall = wall
+	if not _dedicated_done:   # the Jarl's spear over the enemy host
+		_dedicated_done = true
+		_dedicate()
+	_fire_tick(delta)
+
+func _dedicate() -> void:
+	var jarl: CombatUnit = null
+	for u in living(CombatUnit.Team.TROOP):
+		if u.kind == "leader":
+			jarl = u
+	var foes := living(CombatUnit.Team.ENEMY)
+	if jarl == null or foes.is_empty():
+		return
+	var mid := Vector2.ZERO
+	for f in foes:
+		mid += f.pos2()
+	mid /= foes.size()
+	var pick: CombatUnit = foes[0]
+	for f in foes:   # the one in the middle of their host
+		if f.pos2().distance_to(mid) < pick.pos2().distance_to(mid):
+			pick = f
+	pick.dedicated = true
+	_spear_flight(jarl.vis_pos() + Vector3(0, 1.6, 0), pick)
+
+func _spear_flight(from: Vector3, target: CombatUnit) -> void:
+	if not with_ui:
+		return
+	var spear := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.06, 0.06, 1.6)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.8, 0.35)
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.7, 0.25)
+	m.emission_energy_multiplier = 2.0
+	bm.material = m
+	spear.mesh = bm
+	add_child(spear)
+	spear.global_position = from
+	var to := target.vis_pos() + Vector3(0, 0.8, 0)
+	var tw := create_tween()
+	tw.tween_method(func(k: float):
+		var p := from.lerp(to, k) + Vector3(0, sin(k * PI) * 3.0, 0)
+		var ahead := from.lerp(to, minf(k + 0.02, 1.0)) + Vector3(0, sin(minf(k + 0.02, 1.0) * PI) * 3.0, 0)
+		spear.global_position = p
+		if p.distance_to(ahead) > 0.001:
+			spear.look_at(ahead, Vector3.UP), 0.0, 1.0, 0.9)
+	tw.tween_callback(spear.queue_free)
+	_float_text(target.vis_pos() + Vector3(0, 2.6, 0), "Odin geweiht", Color(1.0, 0.82, 0.35))
+
+func _float_text(at: Vector3, text: String, col: Color) -> void:
+	if not with_ui:
+		return
+	var l := Label3D.new()
+	l.text = text
+	l.font = UiArt.title_font()
+	l.font_size = 56
+	l.modulate = col
+	l.outline_size = 14
+	l.outline_modulate = Color(0, 0, 0, 0.7)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.pixel_size = 0.008
+	add_child(l)
+	l.global_position = at
+	var tw := create_tween()
+	tw.tween_property(l, "global_position", at + Vector3(0, 1.0, 0), 1.6)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 1.6).set_delay(0.6)
+	tw.tween_callback(l.queue_free)
+
+## Fire arrows: every fire_interval s the enemy archers mark where the troop crowds (red circle),
+## the volley lands fire_warn s later and the ground burns for fire_burn s.
+func _fire_tick(delta: float) -> void:
+	if fire_zone:
+		fire_zone.tick(delta * world_speed)
+		if fire_zone.done:
+			fire_zone.queue_free()
+			fire_zone = null
+		return
+	var archers: Array[CombatUnit] = []
+	for e in living(CombatUnit.Team.ENEMY):
+		if e.kind == "enemy_archer":
+			archers.append(e)
+	if archers.is_empty():
+		return
+	if _next_fire < 0.0:
+		_next_fire = clock + fire_interval
+		return
+	if clock < _next_fire:
+		return
+	_next_fire = clock + fire_interval + BattleTuning.fire_warn + BattleTuning.fire_burn
+	var troop := living(CombatUnit.Team.TROOP)
+	if troop.is_empty():
+		return
+	var best := troop[0].pos2()
+	var best_n := -1
+	for u in troop:   # the densest spot
+		var n := 0
+		for o in troop:
+			n += 1 if o.pos2().distance_to(u.pos2()) <= BattleTuning.fire_radius else 0
+		if n > best_n:
+			best_n = n
+			best = u.pos2()
+	var c := Vector2.ZERO
+	var k := 0
+	for o in troop:
+		if o.pos2().distance_to(best) <= BattleTuning.fire_radius:
+			c += o.pos2()
+			k += 1
+	c /= maxi(k, 1)
+	fire_zone = FireZone.new()
+	fire_zone.battle = self
+	fire_zone.archers = archers
+	fire_zone.centre = Vector3(c.x, ground_y(c.x, c.y), c.y)
+	add_child(fire_zone)
+
+class FireZone extends Node3D:
+	var battle: Battle
+	var archers: Array[CombatUnit] = []
+	var centre := Vector3.ZERO
+	var warning := true
+	var done := false
+	var _t := 0.0
+	var _ring: MeshInstance3D
+	var _mat: ShaderMaterial
+	var _flames: Array[Node3D] = []
+
+	func _ready() -> void:
+		global_position = centre
+		if not battle.with_ui:
+			return
+		_ring = MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2.ONE * BattleTuning.fire_radius * 2.0
+		qm.orientation = PlaneMesh.FACE_Y
+		_mat = ShaderMaterial.new()
+		_mat.shader = Shader.new()
+		_mat.shader.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
+uniform float fill = 0.0;
+uniform float burn = 0.0;
+void fragment() {
+	float r = length(UV - 0.5) * 2.0;
+	float edge = smoothstep(0.86, 0.92, r) * (1.0 - smoothstep(0.96, 1.0, r));
+	float inside = (1.0 - smoothstep(fill - 0.04, fill, r)) * step(r, 1.0);
+	vec3 warn = vec3(0.95, 0.12, 0.05);
+	vec3 fire = vec3(1.0, 0.45, 0.08);
+	ALBEDO = mix(warn, fire, burn);
+	ALPHA = mix(edge * 0.9 + inside * 0.28, (1.0 - smoothstep(0.7, 1.0, r)) * 0.55, burn);
+}
+"""
+		qm.material = _mat
+		_ring.mesh = qm
+		_ring.position.y = 0.06
+		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_ring)
+
+	func tick(dt: float) -> void:
+		_t += dt
+		if warning:
+			if _mat:
+				_mat.set_shader_parameter("fill", clampf(_t / BattleTuning.fire_warn, 0.0, 1.0))
+			if _t >= BattleTuning.fire_warn:
+				warning = false
+				_t = 0.0
+				_land()
+			return
+		for u in battle.living(CombatUnit.Team.TROOP):   # burning ground
+			if u.pos2().distance_to(Vector2(centre.x, centre.z)) <= BattleTuning.fire_radius + u.radius:
+				var cut := (1.0 - BattleTuning.wall_ranged_cut) if u.shield_wall else 1.0
+				u.take_damage(BattleTuning.fire_dps * dt * cut, null)
+		if _t >= BattleTuning.fire_burn:
+			done = true
+
+	func _land() -> void:
+		if _mat:
+			_mat.set_shader_parameter("burn", 1.0)
+		for a in archers:
+			if is_instance_valid(a) and a.alive and battle.with_ui:
+				a._play("shoot", true)
+		if not battle.with_ui:
+			return
+		for i in 5:
+			var fp := LookA.fire_particles()
+			var ang := TAU * i / 5.0
+			fp.position = Vector3(cos(ang), 0, sin(ang)) * BattleTuning.fire_radius * 0.55 + Vector3(0, 0.2, 0)
+			fp.scale = Vector3.ONE * 0.6
+			add_child(fp)
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.5, 0.2)
+		l.light_energy = 2.0
+		l.omni_range = 5.0
+		l.position.y = 1.0
+		add_child(l)
 
 func show_shot(from: CombatUnit, to: CombatUnit) -> void:
 	var a := from.vis_pos() + Vector3(0, 1.0, 0)

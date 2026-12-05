@@ -278,6 +278,7 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	battle.berserker_at = berserker_at
 	battle.waves = waves
 	battle.personal_space = PERSONAL_SPACE
+	battle.mechanics = true
 	battle.gunst_start = run_gunst
 	battle.ground = layout.walk_height
 	add_child(battle)
@@ -529,6 +530,10 @@ func _after_fight() -> void:
 	battle = null
 	troop.queue_free()
 	skin.queue_free()
+	var map := get_world_3d().navigation_map   # the chase can end at the edge of the walkable world
+	var on_nav := NavigationServer3D.map_get_closest_point(map, Vector3(leader_pos.x, 0, leader_pos.z))
+	if Vector2(on_nav.x, on_nav.z).distance_to(Vector2(leader_pos.x, leader_pos.z)) > 0.5:
+		leader_pos = Vector3(on_nav.x, 0, on_nav.z)
 	_spawn_troop(leader_pos)
 	var ms := troop.members()
 	for i in mini(ms.size(), spots.size()):

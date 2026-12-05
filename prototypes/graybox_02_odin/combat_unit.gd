@@ -50,6 +50,8 @@ var _clip := ""
 var _hit_at := -1.0
 var _hit_target: CombatUnit
 var _punch := 0.0
+var shield_wall := false   ## Skjaldborg: next to another shield
+var dedicated := false     ## the Jarl's spear: this enemy is Odin's
 var form_to := Vector3.INF   ## place to walk to before the fight begins
 var _visual: Node3D   ## everything you see; lifted onto uneven ground (the body itself moves flat)
 
@@ -250,6 +252,7 @@ func give_shield(amount: float, sec: float) -> void:
 func take_damage(amount: float, from: CombatUnit) -> void:
 	if not alive:
 		return
+	amount *= _damage_mult(from)
 	if shield > 0.0 and battle.clock < shield_until:
 		var absorbed := minf(shield, amount)
 		shield -= absorbed
@@ -339,15 +342,33 @@ func _physics_process(delta: float) -> void:
 	_think()
 	_act(delta * battle.world_speed)
 
-func _update_status() -> void:
-	var t := ""
+## Mechanics: shields turn frontal blows and, locked in a wall, most arrows.
+func _damage_mult(from: CombatUnit) -> float:
+	if not battle.mechanics or kind != "shield" or from == null:
+		return 1.0
+	var to := from.pos2() - pos2()
+	var facing := Vector2(-sin(rotation.y), -cos(rotation.y))
+	if to.length() < 0.01 or facing.dot(to.normalized()) < cos(deg_to_rad(70.0)):
+		return 1.0
+	if shield_wall and from.attack_range > 3.0:
+		return 1.0 - BattleTuning.wall_ranged_cut
+	return 1.0 - BattleTuning.shield_front_cut
+
+func _status_text() -> String:
 	if is_stunned():
-		t = "betäubt"
-	elif is_rooted():
-		t = "gefesselt"
-	elif shield > 0.0 and battle.clock < shield_until:
-		t = "geschützt"
-	_status.text = t
+		return "betäubt"
+	if is_rooted():
+		return "gefesselt"
+	if shield > 0.0 and battle.clock < shield_until:
+		return "geschützt"
+	if shield_wall:
+		return "Schildwall"
+	if dedicated:
+		return "Odin geweiht"
+	return ""
+
+func _update_status() -> void:
+	_status.text = _status_text()
 
 func _think() -> void:
 	if battle.clock < _next_think and target != null and target.alive:

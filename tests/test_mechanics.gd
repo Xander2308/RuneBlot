@@ -1,0 +1,109 @@
+extends TestBase
+## Unit mechanics, package A (design/einheiten-mechaniken.md): Skjaldborg, fire arrows,
+## berserker rage and the Jarl's spear that dedicates an enemy to Odin.
+
+func _battle(troop: Array, enemies: Array, bz: Variant = null) -> Battle:
+	var b := Battle.new()
+	b.standalone = false
+	b.with_ui = false
+	b.mechanics = true
+	b.start_delay = 0.0
+	b.troop_spec = troop
+	b.enemy_spec = enemies
+	b.berserker_at = bz
+	tree.root.add_child(b)
+	return b
+
+func _frames(n: int) -> void:
+	for i in n:
+		await tree.physics_frame
+
+func _unit(b: Battle, kind: String) -> Array:
+	var out := []
+	for u in b.all_units():
+		if u.kind == kind:
+			out.append(u)
+	return out
+
+func test_two_shields_side_by_side_lock_into_a_shield_wall() -> void:
+	var b := _battle([["shield", TroopMember.Role.SHIELD, Vector3(0, 0, 0)], ["shield", TroopMember.Role.SHIELD, Vector3(0, 0, 1.8)]],
+		[["enemy_archer", Vector3(9, 0, 0.9)]])
+	await _frames(3)
+	var sh: Array = _unit(b, "shield")
+	assert_true(sh[0].shield_wall and sh[1].shield_wall, "close together they form a Skjaldborg")
+	var archer: CombatUnit = _unit(b, "enemy_archer")[0]
+	var hp: float = sh[0].hp
+	sh[0].rotation.y = atan2(-1.0, 0.0)   # facing the archer (+x)
+	sh[0].take_damage(10.0, archer)
+	assert_true(hp - sh[0].hp <= 4.01, "arrows from the front mostly glance off (%.1f taken)" % (hp - sh[0].hp))
+	sh[1].global_position = Vector3(0, 0, 8)
+	await _frames(2)
+	assert_false(sh[0].shield_wall, "alone the wall falls apart")
+	b.queue_free()
+
+func test_fire_arrows_are_announced_then_burn_where_the_troop_crowds() -> void:
+	var troop := []
+	for i in 4:
+		troop.append(["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, i * 0.9)])
+	var b := _battle(troop, [["enemy_archer", Vector3(8, 0, 1)], ["enemy_archer", Vector3(8, 0, 3)]])
+	b.fire_interval = 0.5
+	await _frames(2)
+	for u in b.living(CombatUnit.Team.TROOP):   # hold them where they crowd
+		u.apply_root(99.0)
+	var seen_warning := false
+	var burning := false
+	for i in 240:
+		await tree.physics_frame
+		if b.fire_zone != null and b.fire_zone.warning:
+			seen_warning = true
+			assert_true(Vector2(b.fire_zone.centre.x, b.fire_zone.centre.z).distance_to(Vector2(0, 1.35)) < 2.0, "aimed at the crowd")
+		if b.fire_zone != null and not b.fire_zone.warning:
+			burning = true
+			break
+	assert_true(seen_warning, "a warning circle comes first")
+	assert_true(burning, "then the ground burns")
+	var hp_before := 0.0
+	for u in b.living(CombatUnit.Team.TROOP):
+		hp_before += u.hp
+	await _frames(60)
+	var hp_after := 0.0
+	for u in b.living(CombatUnit.Team.TROOP):
+		hp_after += u.hp
+	assert_true(hp_after < hp_before, "standing in the fire hurts")
+	b.queue_free()
+
+func test_berserker_rages_then_collapses_exhausted() -> void:
+	var b := _battle([["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, 0)]], [], Vector3(1.2, 0, 0))
+	await _frames(2)
+	var bz: Berserker = b.berserker
+	bz.take_damage(bz.max_hp * 0.55, null)
+	await _frames(2)
+	assert_true(bz.raging, "below half health he goes berserk")
+	bz.apply_stun(2.0)
+	assert_false(bz.is_stunned(), "in his rage nothing stops him")
+	var hp := bz.hp
+	b.clock += BattleTuning.rage_time + 0.1
+	await _frames(2)
+	assert_false(bz.raging, "the rage burns out")
+	assert_true(bz.exhausted, "and leaves him exhausted")
+	bz.take_damage(10.0, null)
+	assert_true(hp - bz.hp >= 19.9, "exhausted he takes double damage (%.1f)" % (hp - bz.hp))
+	b.queue_free()
+
+func test_the_jarl_dedicates_an_enemy_to_odin() -> void:
+	var b := _battle([["leader", TroopMember.Role.LEADER, Vector3(0, 0, 0)]], [["grunt", Vector3(8, 0, 0)], ["grunt", Vector3(8, 0, 2)]])
+	await _frames(3)
+	var marked := []
+	for u in b.living(CombatUnit.Team.ENEMY):
+		if u.dedicated:
+			marked.append(u)
+	assert_eq(marked.size(), 1, "one enemy is dedicated to Odin as the fight begins")
+	var g := b.gunst.value
+	(marked[0] as CombatUnit).take_damage(99999.0, null)
+	assert_true(b.gunst.value >= g + BattleTuning.gunst_dedicated - 0.01, "its fall pays extra Gunst")
+	b.queue_free()
+
+func test_graybox2_field_stays_as_it_was() -> void:
+	var b := Battle.new()   # the standalone benchmark battle keeps its old rules
+	assert_false(b.mechanics, "mechanics are off unless switched on")
+	b.free()

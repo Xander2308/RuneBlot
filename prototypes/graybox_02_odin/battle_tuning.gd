@@ -25,6 +25,21 @@ static var valkyrie_shield_per_bonus := 4.0
 static var algiz_shield := 15.0
 static var algiz_seconds := 3.0
 
+# Unit mechanics, package A (only where Battle.mechanics is on: the island)
+static var gunst_dedicated := 5.0   ## extra Gunst when the enemy the Jarl dedicated to Odin falls
+static var shield_wall_dist := 2.6  ## m: two shields this close lock into a Skjaldborg
+static var wall_ranged_cut := 0.6   ## share of ranged damage a shield wall turns aside
+static var shield_front_cut := 0.2  ## share of any frontal damage a shield turns aside
+static var taunt_radius := 3.0      ## melee enemies this close to a shield wall attack it first
+static var fire_interval := 8.0     ## s between fire-arrow volleys (while enemy archers live)
+static var fire_warn := 1.2         ## s the red circle shows before the arrows land
+static var fire_burn := 3.0         ## s the ground burns
+static var fire_radius := 2.5
+static var fire_dps := 12.0
+static var rage_time := 6.0         ## s of berserksgangr below half health
+static var rage_speed := 1.4
+static var exhaust_time := 4.0      ## s of exhaustion after the rage: slow, double damage taken
+
 static func min_cost() -> float:
 	return minf(cost_roots, minf(cost_blitz, cost_valkyrie))
 
