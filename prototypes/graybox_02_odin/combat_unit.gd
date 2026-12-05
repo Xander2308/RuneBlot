@@ -52,7 +52,9 @@ var _hit_target: CombatUnit
 var _punch := 0.0
 var shield_wall := false   ## Skjaldborg: next to another shield
 var dedicated := false
-var weakened_until := -1.0   ## galdr: blunted blades     ## the Jarl's spear: this enemy is Odin's
+var weakened_until := -1.0   ## galdr: blunted blades
+var odin_mark: Node3D        ## gold rune over the head of the enemy the Jarl dedicated
+var wall_link: Node3D        ## gold band on the ground to the shield next to it (Skjaldborg)     ## the Jarl's spear: this enemy is Odin's
 var form_to := Vector3.INF   ## place to walk to before the fight begins
 var _visual: Node3D   ## everything you see; lifted onto uneven ground (the body itself moves flat)
 
@@ -300,6 +302,10 @@ func _die(from: CombatUnit) -> void:
 		position.y = radius
 	_hp_root.visible = false
 	_status.text = ""
+	if odin_mark:
+		odin_mark.visible = false
+	if wall_link:
+		wall_link.visible = false
 	if _ring:
 		_ring.visible = false
 	_mat.albedo_color = _base_color().darkened(0.45)
@@ -345,6 +351,30 @@ func _physics_process(delta: float) -> void:
 	_think()
 	_act(delta * battle.world_speed)
 
+func mark_for_odin() -> void:
+	dedicated = true
+	odin_mark = Node3D.new()
+	odin_mark.position.y = height + 0.75
+	_visual.add_child(odin_mark)
+	if battle.with_ui:
+		var mi := MeshInstance3D.new()
+		var pm := PrismMesh.new()   # a small gold rune-shard, point down, slowly turning
+		pm.size = Vector3(0.28, 0.36, 0.06)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(1.0, 0.8, 0.35)
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.72, 0.25)
+		m.emission_energy_multiplier = 2.5
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+		pm.material = m
+		mi.mesh = pm
+		mi.rotation.z = PI
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		odin_mark.add_child(mi)
+		var tw := odin_mark.create_tween().set_loops()
+		tw.tween_property(odin_mark, "position:y", height + 0.9, 0.7).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(odin_mark, "position:y", height + 0.75, 0.7).set_trans(Tween.TRANS_SINE)
+
 func weakened() -> bool:
 	return battle != null and battle.clock < weakened_until
 
@@ -383,10 +413,6 @@ func _status_text() -> String:
 		return "gefesselt"
 	if shield > 0.0 and battle.clock < shield_until:
 		return "geschützt"
-	if shield_wall:
-		return "Schildwall"
-	if dedicated:
-		return "Odin geweiht"
 	if weakened():
 		return "geschwächt"
 	return ""

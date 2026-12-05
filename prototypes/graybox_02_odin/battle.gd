@@ -166,6 +166,8 @@ func show_power_fx(power: int, at: Vector3) -> void:
 
 func restart() -> void:
 	for u in _units:
+		if is_instance_valid(u) and u.wall_link:
+			u.wall_link.queue_free()
 		u.queue_free()
 	_units.clear()
 	world_speed = 1.0
@@ -391,11 +393,15 @@ func _mechanics_tick(delta: float) -> void:
 	for u in living(CombatUnit.Team.TROOP):   # Skjaldborg
 		if u.kind != "shield":
 			continue
-		var wall := false
+		var partner: CombatUnit = null
 		for o in living(CombatUnit.Team.TROOP):
 			if o != u and o.kind == "shield" and o.pos2().distance_to(u.pos2()) <= BattleTuning.shield_wall_dist:
-				wall = true
-		u.shield_wall = wall
+				partner = o
+		var was := u.shield_wall
+		u.shield_wall = partner != null
+		if u.shield_wall and not was and u.get_instance_id() < partner.get_instance_id():
+			_float_text(u.vis_pos().lerp(partner.vis_pos(), 0.5) + Vector3(0, 2.2, 0), "Schildwall!", Color(1.0, 0.82, 0.4))
+		_update_wall_link(u, partner)
 	if not _dedicated_done:   # the Jarl's spear over the enemy host
 		_dedicated_done = true
 		_dedicate()
@@ -466,6 +472,54 @@ void fragment() {
 	tw.parallel().tween_method(func(v: float): sm.set_shader_parameter("a", v), 1.0, 0.0, BattleTuning.galdr_time).set_ease(Tween.EASE_IN)
 	tw.tween_callback(mi.queue_free)
 
+## The gold band on the ground between two shields in a wall (one per shield, drawn by the
+## one with the lower id so a pair shows one band).
+func _update_wall_link(u: CombatUnit, partner: CombatUnit) -> void:
+	var show := partner != null and u.get_instance_id() < partner.get_instance_id()
+	if not show:
+		if u.wall_link:
+			u.wall_link.visible = false
+		return
+	if u.wall_link == null:
+		if with_ui:
+			var mi := MeshInstance3D.new()
+			var qm := QuadMesh.new()
+			qm.orientation = PlaneMesh.FACE_Y
+			qm.size = Vector2(0.35, 1.0)
+			var sm := ShaderMaterial.new()
+			sm.shader = Shader.new()
+			sm.shader.code = """
+shader_type spatial;
+render_mode blend_add, depth_draw_never, cull_disabled, unshaded;
+void fragment() {
+	float across = 1.0 - abs(UV.x - 0.5) * 2.0;
+	float ends = smoothstep(0.0, 0.15, UV.y) * smoothstep(1.0, 0.85, UV.y);
+	ALBEDO = vec3(1.0, 0.72, 0.25);
+	ALPHA = across * across * ends * 0.75;
+}
+"""
+			qm.material = sm
+			mi.mesh = qm
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			u.wall_link = mi
+		else:
+			u.wall_link = Node3D.new()
+		add_child(u.wall_link)
+	var a := u.vis_pos()
+	var b := partner.vis_pos()
+	u.wall_link.visible = true
+	u.wall_link.global_position = (a + b) / 2.0 + Vector3(0, 0.07, 0)
+	var d := b - a
+	u.wall_link.rotation = Vector3(0, atan2(d.x, d.z), 0)
+	u.wall_link.scale = Vector3(1, 1, maxf(Vector2(d.x, d.z).length(), 0.1))
+
+func wall_links_visible() -> int:
+	var n := 0
+	for u in living(CombatUnit.Team.TROOP):
+		if u.wall_link and u.wall_link.visible:
+			n += 1
+	return n
+
 func _dedicate() -> void:
 	var jarl: CombatUnit = null
 	for u in living(CombatUnit.Team.TROOP):
@@ -482,7 +536,7 @@ func _dedicate() -> void:
 	for f in foes:   # the one in the middle of their host
 		if f.pos2().distance_to(mid) < pick.pos2().distance_to(mid):
 			pick = f
-	pick.dedicated = true
+	pick.mark_for_odin()
 	_spear_flight(jarl.vis_pos() + Vector3(0, 1.6, 0), pick)
 
 func _spear_flight(from: Vector3, target: CombatUnit) -> void:

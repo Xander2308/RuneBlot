@@ -164,3 +164,15 @@ func test_melee_spreads_into_duels_instead_of_one_clump() -> void:
 	assert_true(most <= 2, "no enemy is mobbed by more than two warriors (max %d)" % most)
 	assert_true(counts.size() >= 3, "most enemies get an opponent (%d)" % counts.size())
 	b.queue_free()
+
+func test_lasting_states_are_shown_as_marks_not_text() -> void:
+	var b := _battle([["shield", TroopMember.Role.SHIELD, Vector3(0, 0, 0)], ["shield", TroopMember.Role.SHIELD, Vector3(0, 0, 1.8)], ["leader", TroopMember.Role.LEADER, Vector3(-2, 0, 1)]],
+		[["grunt", Vector3(8, 0, 1)]])
+	await _frames(4)
+	var sh: CombatUnit = _unit(b, "shield")[0]
+	assert_eq(sh._status_text(), "", "a shield wall needs no words over the heads")
+	assert_true(b.wall_links_visible() >= 1, "a golden link on the ground joins the wall")
+	var foe: CombatUnit = b.living(CombatUnit.Team.ENEMY)[0]
+	assert_eq(foe._status_text(), "", "Odin's mark is a rune, not a label")
+	assert_true(foe.odin_mark != null and foe.odin_mark.visible, "the dedicated enemy carries Odin's rune")
+	b.queue_free()

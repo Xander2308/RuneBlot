@@ -19,7 +19,8 @@ const SPREAD := 1.7        ## the walking formation opens up to fighting distanc
 const GAP := 1.6           ## m between two fighters when a fight begins
 const ENEMY_GAP := 2.2
 const PERSONAL_SPACE := 1.9   ## m fighters try to keep from their own side during the melee
-const BIG_ZOOM := 0.12     ## a little wider: the whole arena fight
+const BIG_ZOOM := 0.12
+const FIGHT_FRAME_SHIFT := Vector3(0, 0, 1.6)   ## look a bit nearer: the back row stays above the power cards     ## a little wider: the whole arena fight
 const BIG_LOOT := 2        ## bag pieces from the big fight
 const BIG_GUNST := 15.0
 
@@ -195,7 +196,7 @@ func _process(delta: float) -> void:
 	world.see_through(cam._focus, 4.5 * (1.0 - smoothstep(0.15, 0.4, cam.zoom)))
 	_status.text = "Gunst %d%s" % [roundi(run_gunst), ("\nBeute: " + ", ".join(loot)) if not loot.is_empty() else ""]
 	if battle != null:
-		_fight_mark.global_position = battle.fight_centre()
+		_fight_mark.global_position = battle.fight_centre() + FIGHT_FRAME_SHIFT
 		var spread := 0.0   # frame everyone who still fights
 		for u in battle.all_units():
 			if u.alive:
@@ -375,7 +376,7 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 ## Zoom that keeps a fight of this radius (m around its centre) in frame: the close-up for a
 ## tight melee, wider as archers and stragglers spread out.
 func fight_zoom(spread: float) -> float:
-	return clampf((spread - 7.0) / 40.0, 0.0, 0.3)
+	return clampf((spread - 5.0) / 30.0, 0.0, 0.3)
 
 ## The moment an ambush springs: time slows for a breath, a carved banner names it, a red pulse
 ## at the screen edge, and the camera glides in instead of jumping.
