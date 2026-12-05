@@ -13,7 +13,7 @@ const FIGHT_ZOOM := 0.0    ## the battle close-up (the benchmark framing)
 const SPREAD := 1.7        ## the walking formation opens up to fighting distance
 const GAP := 1.6           ## m between two fighters when a fight begins
 const ENEMY_GAP := 2.2
-const PERSONAL_SPACE := 1.6   ## m fighters try to keep from their own side during the melee
+const PERSONAL_SPACE := 1.9   ## m fighters try to keep from their own side during the melee
 const BIG_ZOOM := 0.12     ## a little wider: the whole arena fight
 const BIG_LOOT := 2        ## bag pieces from the big fight
 const BIG_GUNST := 15.0
@@ -43,6 +43,34 @@ var _fight_mark: Node3D
 var _status: Label
 var _help: Label
 var _rng := RandomNumberGenerator.new()
+
+## Calmer, heavier walking than the Graybox-1 test field (playtest 05.12.): [key, island value]
+const WALK_FEEL := [["leader_max_speed", 4.4], ["leader_accel", 11.0], ["leader_decel", 9.0], ["member_speed_factor", 1.25]]
+const MEMBER_ACCEL := 20.0
+const MEMBER_TURN := 5.0
+static var _saved_feel := {}
+static var _feel_users := 0   # two islands can overlap for a frame (scene change, tests)
+
+func _enter_tree() -> void:
+	_feel_users += 1
+	if _feel_users > 1:
+		return
+	for kv in WALK_FEEL:
+		_saved_feel[kv[0]] = Tuning.get_value(kv[0])
+		Tuning.set_value(kv[0], kv[1])
+	_saved_feel["accel"] = TroopMember.accel
+	_saved_feel["turn"] = TroopMember.turn_speed
+	TroopMember.accel = MEMBER_ACCEL
+	TroopMember.turn_speed = MEMBER_TURN
+
+func _exit_tree() -> void:   # Graybox 1 keeps its own feel
+	_feel_users -= 1
+	if _feel_users > 0:
+		return
+	for kv in WALK_FEEL:
+		Tuning.set_value(kv[0], _saved_feel[kv[0]])
+	TroopMember.accel = _saved_feel["accel"]
+	TroopMember.turn_speed = _saved_feel["turn"]
 
 func _ready() -> void:
 	layout = IslandLayout.new()
@@ -155,8 +183,10 @@ func _start_ambush(k: int) -> void:
 	var lp := troop.leader.global_position
 	var spots := ambush_spots(Vector3(lp.x, 0, lp.z), (a[3] as Array).size() + (1 if a[4] else 0))
 	var enemy_spec: Array = []
-	for i in (a[3] as Array).size():
-		enemy_spec.append([a[3][i], spots[i]])
+	var lead := Vector3(lp.x, 0, lp.z)
+	for i in (a[3] as Array).size():   # they break out of the undergrowth a few steps further out
+		var out := spots[i] + (spots[i] - lead).normalized() * 3.0
+		enemy_spec.append([a[3][i], spots[i], out if stands_with(spots[i], out, true) else spots[i]])
 	_big = false
 	_begin_fight(11 + k, enemy_spec, spots[spots.size() - 1] if a[4] else null, [], FIGHT_ZOOM)
 	world.clear_marker(a[0])
@@ -212,17 +242,19 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	var troop_spec: Array = [["leader", TroopMember.Role.LEADER, lead]]
 	var placed: Array[Vector3] = [lead]
 	for m in troop.members():   # the troop spreads out into fighting distance around the leader
-		var p := Vector3(m.global_position.x, 0, m.global_position.z)
-		p = lead + (p - lead) * SPREAD
+		var now := Vector3(m.global_position.x, 0, m.global_position.z)
+		var with_us := now.distance_to(lead) < 7.0 and stands_with(lead, now)
+		var p := lead + (now - lead) * SPREAD
 		if p.distance_to(lead) > 7.0 or not stands_with(lead, p) or not _free(p, placed):
 			p = _spot_near(lead, placed)
 		placed.append(p)
-		troop_spec.append([KIND_FOR[m.role], m.role, p])
+		# whoever walks with the leader starts from where it stands; a straggler joins at its place
+		troop_spec.append([KIND_FOR[m.role], m.role, p, now] if with_us else [KIND_FOR[m.role], m.role, p])
 	battle = Battle.new()
 	battle.standalone = false
 	battle.with_ui = true
 	battle.seed = seed
-	battle.start_delay = 1.2
+	battle.start_delay = 1.8   # time to walk to the fighting places
 	battle.troop_spec = troop_spec
 	battle.enemy_spec = enemy_spec
 	battle.berserker_at = berserker_at
@@ -303,7 +335,22 @@ func stands_with(at: Vector3, p: Vector3, off_stairs := false) -> bool:
 		if not layout.walkable(q.x, q.z) or absf(h - prev) > IslandLayout.MAX_STEP:
 			return false
 		prev = h
-	return true
+	return _no_blocker(at, p)
+
+## Rocks, trees, fences and houses block fighters as well (the physics blockers, layer 1).
+func _no_blocker(a: Vector3, b: Vector3) -> bool:
+	if not is_inside_tree():
+		return true
+	var space := get_world_3d().direct_space_state
+	var pq := PhysicsPointQueryParameters3D.new()
+	pq.position = Vector3(b.x, 0.7, b.z)
+	pq.collision_mask = 1
+	if not space.intersect_point(pq, 1).is_empty():
+		return false
+	if a.distance_to(b) < 0.05:
+		return true
+	var rq := PhysicsRayQueryParameters3D.create(Vector3(a.x, 0.7, a.z), Vector3(b.x, 0.7, b.z), 1)
+	return space.intersect_ray(rq).is_empty()
 
 func _free_e(p: Vector3, taken: Array[Vector3]) -> bool:
 	for q in taken:

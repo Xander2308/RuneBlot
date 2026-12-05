@@ -50,6 +50,7 @@ var _clip := ""
 var _hit_at := -1.0
 var _hit_target: CombatUnit
 var _punch := 0.0
+var form_to := Vector3.INF   ## place to walk to before the fight begins
 var _visual: Node3D   ## everything you see; lifted onto uneven ground (the body itself moves flat)
 
 func setup(t: Team, k: String, r: TroopMember.Role, b: Battle) -> void:
@@ -156,13 +157,14 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled;   // lit: fades into shadow like paint on the ground
 uniform vec3 tint : source_color;
 uniform float strength = 0.35;
+uniform float glow = 0.08;
 void fragment() {
 	float r = length(UV - 0.5) * 2.0;
 	float ring = smoothstep(0.7, 0.82, r) * (1.0 - smoothstep(0.86, 0.97, r));
 	float inner = (1.0 - smoothstep(0.0, 0.85, r)) * 0.08;   // faint pool under the feet
 	ALBEDO = tint;
 	ROUGHNESS = 1.0;
-	EMISSION = tint * ring * 0.08;
+	EMISSION = tint * ring * glow;
 	ALPHA = (ring + inner) * strength;
 }
 """
@@ -320,6 +322,12 @@ func _physics_process(delta: float) -> void:
 		_hp_root.visible = alive and hp < max_hp - 0.5
 	if _hit_at >= 0.0 and battle.clock >= _hit_at:
 		_land_hit()
+	if not battle.started and form_to != Vector3.INF:
+		_form_up(delta)
+		return
+	if form_to != Vector3.INF:   # the fight began before it got there: fight from here
+		form_to = Vector3.INF
+		collision_mask = 1 | 8
 	if not battle.started or battle.is_over:
 		velocity = Vector3.ZERO
 		return
@@ -363,7 +371,7 @@ func _act(dt: float) -> void:
 	if push != Vector2.ZERO:
 		if move != Vector2.ZERO:
 			move = (move + push).normalized()
-		elif push.length() > 0.35:
+		elif push.length() > 0.2:
 			move = push.normalized() * 0.6   # standing too close to a comrade: side-step, keep fighting
 	if is_rooted():
 		move = Vector2.ZERO
@@ -383,6 +391,27 @@ func _act(dt: float) -> void:
 	if dist <= attack_range + radius and battle.clock >= _next_attack and _hit_at < 0.0:
 		_next_attack = battle.clock + cooldown
 		_attack(target)
+
+## Before the fight: walk (not run in a frenzy) to the fighting place, then face the other side.
+func _form_up(delta: float) -> void:
+	var to := Vector2(form_to.x, form_to.z) - pos2()
+	if to.length() < 0.12:
+		velocity = Vector3.ZERO
+		form_to = Vector3.INF
+		collision_mask = 1 | 8
+		var foe := battle.nearest_enemy_of(self)
+		if foe:
+			var d := foe.pos2() - pos2()
+			rotation.y = atan2(-d.x, -d.y)
+		_play("idle")
+		return
+	var v := to.normalized() * minf(speed * 0.85, to.length() / maxf(delta, 0.001))
+	collision_mask = 1   # comrades crossing each other's way do not block the form-up
+	velocity = Vector3(v.x, 0, v.y)
+	move_and_slide()
+	global_position.y = 0.0
+	rotation.y = lerp_angle(rotation.y, atan2(-v.x, -v.y), minf(1.0, delta * 8.0))
+	_play("run")
 
 ## Push away from own-side fighters closer than battle.personal_space (stronger the closer).
 func _personal_space() -> Vector2:

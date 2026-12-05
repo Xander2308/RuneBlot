@@ -1,0 +1,102 @@
+extends TestBase
+## Playtest 05.12. (Alex): see the leader, fences need gates and must block elsewhere,
+## a smooth start of a fight, calmer and heavier walking.
+
+func _scene() -> Node3D:
+	var s: Node3D = load("res://prototypes/graybox_03_island/island.tscn").instantiate()
+	tree.root.add_child(s)
+	await _frames(3)
+	return s
+
+func _frames(n: int) -> void:
+	for i in n:
+		await tree.physics_frame
+
+func _ray_blocked(s: Node3D, a: Vector3, b: Vector3) -> bool:
+	var y: float = maxf(s.layout.height(a.x, a.z), s.layout.height(b.x, b.z)) + 0.7
+	var q := PhysicsRayQueryParameters3D.create(Vector3(a.x, y, a.z), Vector3(b.x, y, b.z), 1)
+	return not s.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+func test_the_leader_is_shown_on_the_ground_with_a_gold_ring() -> void:
+	var s := await _scene()
+	var lead: Node3D = s.troop.leader
+	assert_true(s.skin.leader_model != null, "the leader wears a model too")
+	assert_true(s.skin.leader_ring != null and s.skin.leader_ring.visible, "a gold ring marks the leader")
+	await _frames(2)
+	var p := lead.global_position
+	var y: float = s.layout.walk_height(p.x, p.z)
+	assert_true(absf(s.skin.leader_ring.global_position.y - y) < 0.2, "the ring lies on the terrain, not under it")
+	assert_true(absf(s.skin.leader_model.global_position.y - y) < 0.2, "the leader stands on the terrain")
+	s.queue_free()
+
+func test_fences_block_except_at_their_gates() -> void:
+	var s := await _scene()
+	# north pasture: straight through the fence between two corners, far from any path
+	assert_true(_ray_blocked(s, Vector3(-7, 0, -66.5), Vector3(-7, 0, -60)), "the pasture fence blocks")
+	assert_true(_ray_blocked(s, Vector3(43, 0, 27), Vector3(50, 0, 27)), "the south-east fence blocks")
+	# the path into the north pasture passes a gate
+	assert_false(_ray_blocked(s, Vector3(-14, 0, -46), Vector3(-6, 0, -52)), "a gate where the path enters the pasture")
+	s.queue_free()
+
+func test_navigation_still_reaches_the_pasture_ambush() -> void:
+	var s := await _scene()
+	var map: RID = s.get_world_3d().navigation_map
+	for i in 240:
+		await tree.physics_frame
+		if NavigationServer3D.map_get_iteration_id(map) > 0 and NavigationServer3D.map_get_closest_point(map, IslandLayout.SPAWN) != Vector3.ZERO:
+			break
+	for k in [1, 4]:   # Weide and Südweiden lie inside the fenced pastures
+		var to: Vector3 = IslandLayout.AMBUSHES[k][1]
+		var path := NavigationServer3D.map_get_path(map, IslandLayout.SPAWN, to, true)
+		assert_true(path.size() > 1, "a way to %s" % IslandLayout.AMBUSHES[k][0])
+		if path.size() > 1:
+			var end := path[path.size() - 1]
+			assert_true(Vector2(end.x, end.z).distance_to(Vector2(to.x, to.z)) < 2.0, "through the gate to %s (%s)" % [IslandLayout.AMBUSHES[k][0], end])
+	s.queue_free()
+
+func test_walking_is_calmer_and_heavier_on_the_island() -> void:
+	await _frames(2)   # an island from an earlier test may still be leaving
+	var before := Tuning.leader_max_speed
+	var s := await _scene()
+	assert_true(Tuning.leader_max_speed <= 4.8, "slower leader (%.2f m/s)" % Tuning.leader_max_speed)
+	assert_true(Tuning.leader_accel <= 15.0, "builds up speed slowly (%.1f)" % Tuning.leader_accel)
+	assert_true(TroopMember.accel <= 25.0, "followers carry inertia too (%.1f)" % TroopMember.accel)
+	s.queue_free()
+	await _frames(2)
+	assert_near(Tuning.leader_max_speed, before, 0.001, "Graybox 1 keeps its own tuning after the island")
+
+func test_a_fight_starts_from_where_everyone_stands() -> void:
+	var s := await _scene()
+	var a: Vector3 = IslandLayout.AMBUSHES[0][1]
+	s.troop.leader.global_position = a
+	var k := 0
+	for m in s.troop.members():   # the troop walks with its leader
+		var ang := TAU * k / 7.0
+		m.global_position = Vector3(a.x + cos(ang) * 1.8, 0, a.z + sin(ang) * 1.8)
+		k += 1
+	await _frames(2)
+	assert_true(s.battle != null, "the ambush is sprung")
+	var ms: Array = s.troop.members()   # frozen while the fight runs
+	var troop_units: Array = []
+	for u in s.battle.living(CombatUnit.Team.TROOP):
+		if u.kind != "leader":
+			troop_units.append(u)
+	assert_eq(troop_units.size(), ms.size(), "every warrior fights")
+	var jumps := 0
+	for i in ms.size():
+		var mp: Vector3 = ms[i].global_position
+		if (troop_units[i] as CombatUnit).pos2().distance_to(Vector2(mp.x, mp.z)) > 0.3:
+			jumps += 1
+	assert_eq(jumps, 0, "no warrior pops to a new spot when the fight begins")
+	assert_true(s.battle.formation_left() > 0.0, "they walk to their fighting places first")
+	for i in 400:   # just before the start everyone stands in place
+		if s.battle.formation_left() < 0.05:
+			break
+		await tree.physics_frame
+	var still := 0
+	for u in troop_units:
+		still += 1 if (u as CombatUnit).form_to != Vector3.INF else 0
+	assert_eq(still, 0, "everyone reached a fighting place in time")
+	await _frames(30)
+	assert_true(s.battle.started, "then the fight begins")
+	s.queue_free()

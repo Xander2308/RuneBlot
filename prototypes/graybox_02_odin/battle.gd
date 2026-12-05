@@ -165,11 +165,11 @@ func restart() -> void:
 	wave = 0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	for t in troop_spec:
-		_spawn(CombatUnit.new(), CombatUnit.Team.TROOP, t[0], t[1], t[2], rng)
-	for e in enemy_spec:
+	for t in troop_spec:   # optional 4th entry: where the fighter stands now (walks to its place first)
+		_spawn(CombatUnit.new(), CombatUnit.Team.TROOP, t[0], t[1], t[2], rng, t[3] if t.size() > 3 else null)
+	for e in enemy_spec:   # optional 3rd entry: where the enemy breaks out from
 		var r: TroopMember.Role = TroopMember.Role.ARCHER if e[0] == "enemy_archer" else TroopMember.Role.WARRIOR
-		_spawn(CombatUnit.new(), CombatUnit.Team.ENEMY, e[0], r, e[1], rng)
+		_spawn(CombatUnit.new(), CombatUnit.Team.ENEMY, e[0], r, e[1], rng, e[2] if e.size() > 2 else null)
 	berserker = null
 	if berserker_at != null:
 		berserker = Berserker.new()
@@ -218,14 +218,22 @@ func _face_each_other() -> void:
 		if Vector2(d.x, d.z).length() > 0.01:
 			u.rotation.y = atan2(-d.x, -d.z)
 
+## Seconds until the fight begins (the fighters use them to walk to their places).
+func formation_left() -> float:
+	var d := BattleTuning.start_delay if start_delay < 0.0 else start_delay
+	return maxf(0.0, d - _since_ready) if not started else 0.0
+
 func ground_y(x: float, z: float) -> float:
 	return float(ground.call(x, z)) if ground.is_valid() else 0.0
 
-func _spawn(u: CombatUnit, team: CombatUnit.Team, kind: String, role: TroopMember.Role, at: Vector3, rng: RandomNumberGenerator) -> void:
+func _spawn(u: CombatUnit, team: CombatUnit.Team, kind: String, role: TroopMember.Role, at: Vector3, rng: RandomNumberGenerator, from: Variant = null) -> void:
 	u.setup(team, kind, role, self)
 	_unit_root.add_child(u)
 	var j := 0.3 if personal_space <= 0.0 else 0.0   # spaced spawns come placed already
 	u.global_position = at + Vector3(rng.randf_range(-j, j), 0, rng.randf_range(-j, j))
+	if from != null:   # starts where it stands and walks to its place before the fight begins
+		u.form_to = u.global_position
+		u.global_position = from
 	u.rotation.y = -PI / 2 if team == CombatUnit.Team.TROOP else PI / 2
 	_units.append(u)
 

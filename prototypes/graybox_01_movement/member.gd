@@ -12,8 +12,8 @@ const ROLE_COLORS := {
 	Role.MAGE: Color(0.6, 0.35, 0.8),
 }
 const ROLE_SPEED := { Role.LEADER: 1.0, Role.SHIELD: 0.95, Role.WARRIOR: 1.0, Role.ARCHER: 1.05, Role.MAGE: 0.9 }
-const ACCEL := 50.0
-const TURN_SPEED := 10.0
+static var accel := 50.0       ## m/s² followers reach their wanted speed (the island sets a heavier value)
+static var turn_speed := 10.0
 const IDLE_TURN_SPEED := 2.0
 const IDLE_MAX_TURN := 0.6  ## rad/s cap for idle head turns
 const DEADBAND := 0.15  ## m/s; below this a figure stands still
@@ -70,7 +70,7 @@ func steer(desired: Vector2, cap: float, delta: float, use_feelers := true) -> v
 		desired += _feeler_push(desired)
 	if desired.length() < DEADBAND:
 		desired = Vector2.ZERO
-	var v := vel2().move_toward(desired, ACCEL * delta)
+	var v := vel2().move_toward(desired, accel * delta)
 	v = FollowModes.clamp_vec(v, cap)
 	velocity = Vector3(v.x, 0, v.y)
 	move_and_slide()
@@ -79,7 +79,7 @@ func steer(desired: Vector2, cap: float, delta: float, use_feelers := true) -> v
 
 func _turn(delta: float) -> void:
 	var dir := vel2()
-	var rate := TURN_SPEED
+	var rate := turn_speed
 	if dir.length() < 0.3:
 		dir = face_dir
 		rate = IDLE_TURN_SPEED  # standing figures turn their heads calmly

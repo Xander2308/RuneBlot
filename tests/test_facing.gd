@@ -27,3 +27,4 @@ func test_island_troop_model_faces_its_walk_direction() -> void:
 		var walk: Vector3 = -(m.global_basis.z as Vector3).normalized()   # TroopMember turns its −Z into the velocity
 		assert_true(model.global_basis.z.normalized().dot(walk) > 0.9, "troop model faces its walk direction")
 	s.queue_free()
+	await tree.process_frame

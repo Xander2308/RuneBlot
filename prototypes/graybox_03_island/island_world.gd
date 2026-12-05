@@ -836,21 +836,59 @@ func _village(c: Vector3, face: float) -> void:
 		_put(it[1] + it[0], p, _rng.randf() * TAU, 1.1)
 		_block_round(p, 0.7)
 
+## Pasture fence: posts and two rails, solid (collider) everywhere except gates where a path
+## crosses it – there a 3 m opening between two taller gate posts.
 func _fence_loop(st: SurfaceTool, pts: Array) -> void:
 	for k in pts.size():
 		var a: Vector3 = pts[k]
 		var b: Vector3 = pts[(k + 1) % pts.size()]
-		var n := maxi(1, int(a.distance_to(b) / 2.2))
-		var prev := Vector3.ZERO
-		for s in n + 1:
-			var p := a.lerp(b, float(s) / n)
-			var y := layout.level_at(p.x, p.z)
-			_beam(st, Vector3(p.x, y - 0.2, p.z), Vector3(p.x, y + 1.1, p.z), 0.2, 0.2, C_WOOD_DK)
-			var top := Vector3(p.x, y + 0.95, p.z)
-			if s > 0:
-				_beam(st, prev, top, 0.12, 0.12, C_WOOD)
-				_beam(st, prev - Vector3(0, 0.45, 0), top - Vector3(0, 0.45, 0), 0.12, 0.12, C_WOOD)
-			prev = top
+		var len := a.distance_to(b)
+		var steps := maxi(2, int(len / 0.5))
+		var open: Array[bool] = []
+		for i in steps + 1:
+			var p := a.lerp(b, float(i) / steps)
+			open.append(layout.path_distance(p.x, p.z) < 1.6)
+		# runs of closed pieces become fence, each run with its own collider
+		var i := 0
+		while i < steps:
+			var run_open := open[i] or open[i + 1]
+			var j := i
+			while j < steps and (open[j] or open[j + 1]) == run_open:
+				j += 1
+			var p0 := a.lerp(b, float(i) / steps)
+			var p1 := a.lerp(b, float(j) / steps)
+			if run_open:
+				for gp in [p0, p1]:   # gate posts
+					var gy := layout.level_at(gp.x, gp.z)
+					_beam(st, Vector3(gp.x, gy - 0.2, gp.z), Vector3(gp.x, gy + 1.6, gp.z), 0.3, 0.3, C_WOOD_DK)
+			else:
+				_fence_run(st, p0, p1)
+			i = j
+
+func _fence_run(st: SurfaceTool, a: Vector3, b: Vector3) -> void:
+	var len := a.distance_to(b)
+	if len < 0.05:
+		return
+	var n := maxi(1, int(round(len / 2.2)))
+	var prev := Vector3.ZERO
+	for s in n + 1:
+		var p := a.lerp(b, float(s) / n)
+		var y := layout.level_at(p.x, p.z)
+		_beam(st, Vector3(p.x, y - 0.2, p.z), Vector3(p.x, y + 1.1, p.z), 0.2, 0.2, C_WOOD_DK)
+		var top := Vector3(p.x, y + 0.95, p.z)
+		if s > 0:
+			_beam(st, prev, top, 0.12, 0.12, C_WOOD)
+			_beam(st, prev - Vector3(0, 0.45, 0), top - Vector3(0, 0.45, 0), 0.12, 0.12, C_WOOD)
+			# collider for this piece: thin and tall enough that nobody steps over it
+			var mid := (prev + top) / 2.0
+			var cs := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = Vector3(0.35, 3.0, Vector2(top.x - prev.x, top.z - prev.z).length() + 0.2)
+			cs.shape = bs
+			cs.position = Vector3(mid.x, mid.y, mid.z)
+			cs.rotation.y = atan2(top.x - prev.x, top.z - prev.z)
+			_blockers.add_child(cs)
+		prev = top
 
 func _pastures() -> void:
 	var st := SurfaceTool.new()
