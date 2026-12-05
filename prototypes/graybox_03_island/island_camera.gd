@@ -1,0 +1,76 @@
+class_name IslandCamera
+extends Node3D
+## Follows the leader. One zoom value spans the close-up (the benchmark framing of the battle
+## camera) and the whole island seen like a model on a table. Mouse wheel or +/- zoom.
+
+const CLOSE_OFFSET := Vector3(0, 6.8, 9.2)   ## same as BattleCamera.HOME_OFFSET
+const FAR_OFFSET := Vector3(0, 72.0, 84.0)
+const ISLAND_CENTRE := Vector3(0, 0, 2)
+const FOLLOW := 3.0
+const ZOOM_RATE := 5.0
+
+var target: Node3D
+var layout: IslandLayout
+var zoom := 0.18          ## 0 close-up … 1 whole island
+var camera: Camera3D
+var _z := 0.18            ## smoothed zoom
+var _focus := Vector3.ZERO
+
+func _ready() -> void:
+	camera = Camera3D.new()
+	camera.fov = 40.0
+	camera.far = 600.0
+	add_child(camera)
+	camera.current = true
+	camera.attributes = CameraAttributesPractical.new()
+	snap()
+
+func snap() -> void:
+	_z = zoom
+	_focus = _target_point()
+	_apply()
+
+func zoom_by(d: float) -> void:
+	zoom = clampf(zoom + d, 0.0, 1.0)
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.pressed:
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP:
+			zoom_by(-0.06)
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom_by(0.06)
+	elif e is InputEventKey and e.pressed:
+		if e.keycode == KEY_MINUS or e.keycode == KEY_KP_SUBTRACT:
+			zoom_by(0.12)
+		elif e.keycode == KEY_PLUS or e.keycode == KEY_KP_ADD or e.keycode == KEY_EQUAL:
+			zoom_by(-0.12)
+
+func _process(delta: float) -> void:
+	_z = lerpf(_z, zoom, 1.0 - exp(-ZOOM_RATE * delta))
+	_focus = _focus.lerp(_target_point(), 1.0 - exp(-FOLLOW * delta))
+	_apply()
+
+## The leader (at the height it stands on) close up; the island centre when zoomed out.
+func _target_point() -> Vector3:
+	var p := ISLAND_CENTRE
+	if target:
+		p = target.global_position
+		if layout:
+			p.y = layout.walk_height(p.x, p.z)
+	return p.lerp(ISLAND_CENTRE, smoothstep(0.45, 0.95, zoom))
+
+func _apply() -> void:
+	if camera == null:
+		return
+	var t := _z * _z * (3.0 - 2.0 * _z)
+	var off := CLOSE_OFFSET.lerp(FAR_OFFSET, pow(_z, 1.6))
+	camera.global_position = _focus + off
+	camera.look_at(_focus + Vector3(0, lerpf(0.6, 0.0, t), 0))
+	var a := camera.attributes as CameraAttributesPractical
+	a.dof_blur_far_enabled = _z < 0.35   # only the close-up gets the miniature depth of field
+	a.dof_blur_far_distance = off.length() + 8.0
+	a.dof_blur_far_transition = 12.0
+	a.dof_blur_amount = 0.08
+
+func camera_distance() -> float:
+	return camera.global_position.distance_to(_focus)

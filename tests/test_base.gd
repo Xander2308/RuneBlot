@@ -9,6 +9,9 @@ func assert_true(cond: bool, msg: String) -> void:
 	if not cond:
 		failures.append(msg)
 
+func assert_false(cond: bool, msg: String) -> void:
+	assert_true(not cond, msg)
+
 func assert_near(a: float, b: float, eps: float, msg: String) -> void:
 	if absf(a - b) > eps:
 		failures.append("%s (got %s, expected %s ± %s)" % [msg, a, b, eps])

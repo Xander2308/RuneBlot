@@ -132,6 +132,7 @@ uniform float saturation = 0.82;
 uniform vec3 grade : source_color = vec3(1.0, 0.95, 0.88);
 uniform float brightness = 0.9;
 uniform vec3 wet : source_color = vec3(0.1, 0.095, 0.09);
+uniform float bowl_rules = 1.0;   // 1: battle bowl (grass up high, water only down low); 0: island (mask decides)
 varying vec3 wpos;
 varying vec3 wn;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
@@ -164,7 +165,7 @@ void fragment() {
 	vec2 uq = w / (tile_m * 1.1) + 0.63;
 	vec3 grs = texture(grass_albedo, uq, soften).rgb;
 	float qw = smoothstep(0.42, 0.62, m.r + (n2 - 0.5) * 0.3 + (lum(grs) - 0.12) * 0.5);
-	qw = max(qw, smoothstep(0.35, 1.3, wpos.y + (n1 - 0.5) * 1.2));   // the bowl's rim is overgrown
+	qw = max(qw, bowl_rules * smoothstep(0.35, 1.3, wpos.y + (n1 - 0.5) * 1.2));   // the bowl's rim is overgrown
 	col = mix(col, grs, qw);
 	nrm = mix(nrm, texture(grass_normal, uq, soften).rgb, qw);
 	// bare rock on the steep slopes of the bowl (side projections, no stretching)
@@ -182,7 +183,7 @@ void fragment() {
 	// colour grade toward the target frame: less saturated, warm, a touch darker
 	col = mix(vec3(lum(col)), col, saturation) * grade * brightness;
 	// wet mud: darker and glossy, puddles fill the low (dark) spots of the texture
-	float level = 1.0 - smoothstep(0.05, 0.4, wpos.y);
+	float level = mix(1.0, 1.0 - smoothstep(0.05, 0.4, wpos.y), bowl_rules);
 	qw = max(qw, 1.0 - level);
 	float wetness = (1.0 - qw) * smoothstep(0.3, 0.75, n1 * 0.7 + m.g * 0.5);   // wet in patches, not everywhere
 	col *= 1.0 - wetness * 0.28;
