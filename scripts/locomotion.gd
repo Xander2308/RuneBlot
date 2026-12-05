@@ -41,6 +41,7 @@ static func attach(model: Node3D, kind: String, model_scale: float) -> Locomotio
 	var run := AnimationNodeAnimation.new()
 	run.animation = &"run"
 	bt.add_node(&"idle", idle, Vector2(0, 0))
+	bt.add_node(&"idle_seek", AnimationNodeTimeSeek.new(), Vector2(200, 0))
 	bt.add_node(&"walk", walk, Vector2(0, 150))
 	bt.add_node(&"run", run, Vector2(0, 300))
 	bt.add_node(&"walk_seek", AnimationNodeTimeSeek.new(), Vector2(200, 150))
@@ -51,7 +52,8 @@ static func attach(model: Node3D, kind: String, model_scale: float) -> Locomotio
 	bt.connect_node(&"run_seek", 0, &"run")
 	bt.connect_node(&"gait", 0, &"walk_seek")
 	bt.connect_node(&"gait", 1, &"run_seek")
-	bt.connect_node(&"move", 0, &"idle")
+	bt.connect_node(&"idle_seek", 0, &"idle")
+	bt.connect_node(&"move", 0, &"idle_seek")
 	bt.connect_node(&"move", 1, &"gait")
 	bt.connect_node(&"output", 0, &"move")
 	var t := AnimationTree.new()
@@ -61,6 +63,8 @@ static func attach(model: Node3D, kind: String, model_scale: float) -> Locomotio
 	t.anim_player = t.get_path_to(ap)
 	t.active = true
 	lo.tree = t
+	lo._phase = randf()   # no two figures step or breathe in lockstep
+	t.set("parameters/idle_seek/seek_request", randf() * ap.get_animation("idle").length)
 	return lo
 
 ## speed: m/s the figure moves over the ground (world units).

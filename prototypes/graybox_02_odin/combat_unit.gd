@@ -199,6 +199,7 @@ func _build_model() -> void:
 			(mi as MeshInstance3D).set_surface_override_material(si, m)
 	height = 1.0 * sc
 	_play("idle")
+	anim.seek(randf() * anim.get_animation("idle").length, true)   # not everyone breathes in lockstep
 
 func _play(clip: String, restart := false) -> void:
 	if anim == null:
