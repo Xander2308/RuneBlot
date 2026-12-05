@@ -1259,8 +1259,8 @@ func _raven(at: Vector3) -> Node3D:
 	_mesh(st, true)
 	var path := "res://assets/models/hoehle/raven.glb"
 	var r: Node3D = (load(path) as PackedScene).instantiate() if ResourceLoader.exists(path) else Node3D.new()
-	r.scale = Vector3.ONE * 0.75
-	r.position = p + Vector3(0, 1.7 + 0.36, 0)
+	r.scale = Vector3.ONE * 1.25
+	r.position = p + Vector3(0, 1.7 + 0.6, 0)
 	r.rotation.y = 0.6
 	add_child(r)
 	var bob := r.create_tween().set_loops()   # it shifts its weight now and then
@@ -1293,7 +1293,6 @@ func _beacon(at: Vector3) -> void:
 	var fp := LookA.fire_particles()
 	fp.position = Vector3(1.2, 0.7, 0.6)
 	goal_beacon.add_child(fp)
-	goal_beacon.add_child(LookA.smoke_column())   # seen from everywhere on the island
 	var l := OmniLight3D.new()
 	l.light_color = Color(1.0, 0.7, 0.35)
 	l.light_energy = 2.5
