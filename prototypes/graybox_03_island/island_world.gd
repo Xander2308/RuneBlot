@@ -1,28 +1,40 @@
 class_name IslandWorld
 extends Node3D
-## Builds Level 1's island from IslandLayout: faceted low-poly terrain with the CC0 ground
-## textures, a low-poly sea with shore foam, invisible blockers (cliffs, water, houses, trees),
-## the navigation mesh, wooden stairs, the bridge, the plateau palisade, placeholder villages,
-## forest, fires, and markers for the ambushes and the big fight. Look: dusk like the benchmark.
+## Builds Level 1 in the look of Alex' island reference: plateaus as chunky rock blocks with
+## steep, faceted cliffs in offset strata and an overhanging grass lip; flat comic colours (vertex
+## colours, no photo textures); smooth sandy paths; big wooden staircases over the cliffs; a
+## stair-bridge over the river; a bright faceted sea with a white foam ring; chunky low-poly pines
+## and round trees; golden afternoon light (fights switch to dusk in step 2).
 
 const PACK := "res://assets/models/pack/"
 const BATTLE := "res://assets/models/battle/"
 
+const C_GRASS := Color(0.5, 0.66, 0.22)
+const C_GRASS_HI := Color(0.63, 0.73, 0.28)
+const C_SAND := Color(0.88, 0.7, 0.42)
+const C_PATH := Color(0.86, 0.7, 0.48)
+const C_ROCK := Color(0.6, 0.56, 0.55)
+const C_ROCK_DK := Color(0.42, 0.38, 0.4)
+const C_WOOD := Color(0.42, 0.27, 0.16)
+const C_WOOD_DK := Color(0.28, 0.17, 0.1)
+const C_THATCH := Color(0.8, 0.68, 0.43)
+const C_PINE := Color(0.2, 0.42, 0.2)
+const C_LEAF := Color(0.42, 0.6, 0.2)
+const C_TRUNK := Color(0.38, 0.25, 0.15)
+
 const WATER_SHADER := """
 shader_type spatial;
-render_mode blend_mix, depth_draw_always, cull_back, diffuse_burley;
-uniform vec3 deep : source_color = vec3(0.02, 0.07, 0.1);
-uniform vec3 shallow : source_color = vec3(0.08, 0.26, 0.3);
-uniform vec3 foam : source_color = vec3(0.8, 0.84, 0.82);
+render_mode blend_mix, depth_draw_always, cull_back;
+uniform vec3 deep : source_color = vec3(0.14, 0.4, 0.66);
+uniform vec3 shallow : source_color = vec3(0.27, 0.56, 0.78);
+uniform vec3 foam : source_color = vec3(0.96, 0.97, 0.97);
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
-varying vec3 wpos;
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	VERTEX.y += sin(w.x * 0.21 + TIME * 0.9) * 0.09 + cos(w.z * 0.17 + TIME * 0.7) * 0.08;
-	wpos = w;
+	VERTEX.y += sin(w.x * 0.31 + TIME * 0.9) * 0.28 + cos(w.z * 0.27 + w.x * 0.1 + TIME * 0.7) * 0.24;
 }
 void fragment() {
-	NORMAL = normalize(cross(dFdy(VERTEX), dFdx(VERTEX)));   // faceted, low-poly water
+	NORMAL = normalize(cross(dFdy(VERTEX), dFdx(VERTEX)));   // faceted water like the reference
 	float d = texture(depth_tex, SCREEN_UV).r;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	vec3 ndc = vec3(SCREEN_UV, d) * 2.0 - 1.0;
@@ -32,28 +44,38 @@ void fragment() {
 	vec4 v = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
 	v.xyz /= v.w;
 	float thick = max(VERTEX.z - v.z, 0.0);
-	float band = sin(thick * 4.0 - TIME * 1.6) * 0.5 + 0.5;
-	float f = 1.0 - smoothstep(0.15, 0.7 + band * 0.25, thick);
-	vec3 col = mix(shallow, deep, smoothstep(0.0, 5.0, thick));
-	ALBEDO = mix(col, foam, step(0.5, f));
-	ROUGHNESS = 0.32;
-	SPECULAR = 0.35;
-	ALPHA = mix(0.55, 0.96, smoothstep(0.0, 3.0, thick));
+	float wob = sin(thick * 3.0 - TIME * 1.4) * 0.15;
+	float f = 1.0 - smoothstep(0.5 + wob, 0.9 + wob, thick);
+	vec3 col = mix(shallow, deep, smoothstep(0.0, 7.0, thick));
+	col *= 0.9 + 0.2 * clamp(NORMAL.y * 0.5 + dot(NORMAL, vec3(0.4, 0.0, 0.3)) * 2.0, 0.0, 1.0);   // facet play
+	ALBEDO = mix(col, foam, f);
+	ROUGHNESS = 0.35;
+	SPECULAR = 0.4;
+	ALPHA = mix(0.8, 0.97, smoothstep(0.0, 4.0, thick));
 }
 """
 
 var layout: IslandLayout
 var nav_region: NavigationRegion3D
 var _rng := RandomNumberGenerator.new()
+var _noise := FastNoiseLite.new()
 var _blockers: StaticBody3D
+var _flat_mat: StandardMaterial3D
 
 func build(l: IslandLayout) -> void:
 	layout = l
 	_rng.seed = 12
-	var web := LookA.is_web()
-	_light(web)
-	_terrain()
+	_noise.seed = 3
+	_noise.frequency = 0.3
+	_flat_mat = StandardMaterial3D.new()
+	_flat_mat.vertex_color_use_as_albedo = true
+	_flat_mat.vertex_color_is_srgb = true   # colours are picked in sRGB (otherwise everything washes out)
+	_flat_mat.roughness = 0.92
+	_flat_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_light()
 	_sea()
+	_land()
+	_paths()
 	_blockers = StaticBody3D.new()
 	_blockers.collision_layer = 1
 	_blockers.collision_mask = 0
@@ -62,80 +84,241 @@ func build(l: IslandLayout) -> void:
 	_stairs()
 	_bridges()
 	_palisade()
-	_village(Vector3(IslandLayout.SPAWN.x, 0, IslandLayout.SPAWN.z), 0.3)
-	_village(Vector3(IslandLayout.GOAL.x, 0, IslandLayout.GOAL.z), PI + 0.4)
+	_village(Vector3(IslandLayout.SPAWN.x, 0, IslandLayout.SPAWN.z) + Vector3(-3, 0, -3), 0.35)
+	_village(Vector3(IslandLayout.GOAL.x, 0, IslandLayout.GOAL.z) + Vector3(3, 0, -4), PI + 0.5)
+	_pastures()
 	_docks()
-	_forest()
+	_vegetation()
 	_battle_camp()
 	_markers()
 	bake_nav()
 
-# ---------------------------------------------------------------- light
+# ================================================================ light
 
-func _light(web: bool) -> void:
-	var e := LookA.make_environment(web)
-	e.background_color = Color(0.03, 0.04, 0.06)
-	e.fog_density = 0.004 if not web else 0.006
-	e.volumetric_fog_density = 0.004
-	e.volumetric_fog_length = 120.0
-	if not web:
-		e.ssr_enabled = false   # the sea has its own look; saves a lot at island scale
+func _light() -> void:
+	var web := LookA.is_web()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.42, 0.6, 0.78)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.72, 0.74, 0.82)
+	e.ambient_light_energy = 0.65
+	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.tonemap_exposure = 1.0
+	e.glow_enabled = true
+	e.glow_intensity = 0.4
+	e.glow_hdr_threshold = 2.2
+	e.adjustment_enabled = true
+	e.adjustment_saturation = 1.05
+	e.adjustment_contrast = 1.1
+	e.ssao_enabled = not web
+	e.ssao_intensity = 1.4
+	e.ssao_radius = 1.5
 	var we := WorldEnvironment.new()
 	we.environment = e
 	add_child(we)
-	var sun := DirectionalLight3D.new()   # low dusk sun from the left, warm
-	sun.rotation_degrees = Vector3(-24, -58, 0)
-	sun.light_color = Color(1.0, 0.68, 0.45)
-	sun.light_energy = 1.35
+	var sun := DirectionalLight3D.new()   # warm afternoon sun from the left, long soft shadows
+	sun.rotation_degrees = Vector3(-36, -48, 0)
+	sun.light_color = Color(1.0, 0.82, 0.6)
+	sun.light_energy = 2.3
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 90.0
+	sun.shadow_blur = 1.6
+	sun.directional_shadow_max_distance = 160.0
 	sun.directional_shadow_blend_splits = true
 	add_child(sun)
-	var fill := DirectionalLight3D.new()   # cold sky fill from the other side
-	fill.rotation_degrees = Vector3(-50, 130, 0)
-	fill.light_color = Color(0.5, 0.6, 0.85)
-	fill.light_energy = 0.45
-	add_child(fill)
-	add_child(PostFx.new())
 
-# ---------------------------------------------------------------- terrain
+# ================================================================ mesh helpers (flat shaded, vertex colours)
 
-## Faceted mesh: every triangle keeps its own vertices so normals stay flat (low-poly look).
-func _terrain() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var W := IslandLayout.W
-	var H := IslandLayout.H
-	for j in H:
-		for i in W:
-			var v := [_v(i, j), _v(i + 1, j), _v(i, j + 1), _v(i + 1, j + 1)]
-			var tris := [[0, 1, 2], [1, 3, 2]] if (i + j) % 2 == 0 else [[0, 1, 3], [0, 3, 2]]
-			for t in tris:
-				for k in t:
-					var p: Vector3 = v[k]
-					st.set_uv(Vector2(p.x, p.z))
-					st.add_vertex(p)
-	st.generate_normals()
-	st.generate_tangents()
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color, want := Vector3.ZERO) -> void:
+	var n := (b - a).cross(c - a)
+	if want != Vector3.ZERO and n.dot(want) < 0.0:
+		var t := b
+		b = c
+		c = t
+		n = -n
+	n = n.normalized()
+	for v in [a, b, c]:
+		st.set_color(col)
+		st.set_normal(n)
+		st.add_vertex(v)
+
+func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, want: Vector3) -> void:
+	_tri(st, a, b, c, col, want)
+	_tri(st, a, c, d, col, want)
+
+func _vary(c: Color, amount: float) -> Color:
+	var k := 1.0 + _rng.randf_range(-amount, amount)
+	return Color(c.r * k, c.g * k, c.b * k)
+
+func _mesh(st: SurfaceTool, shadow := true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var m := LookA.ground_material(Vector2(W, H), layout.surface_mask())
-	m.set_shader_parameter("bowl_rules", 0.0)
-	m.set_shader_parameter("tile_m", 4.0)
-	m.set_shader_parameter("brightness", 1.05)
-	m.set_shader_parameter("saturation", 0.95)
-	mi.material_override = m
+	mi.material_override = _flat_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	return mi
 
-func _v(i: int, j: int) -> Vector3:
-	return Vector3(IslandLayout.X0 + i, layout.vertex_height(i, j), IslandLayout.Z0 + j)
+# ================================================================ land
+
+## Rough outline: long edges split into ~3 m pieces, each corner nudged in/out (chunky, hand-made).
+func _rough(poly: PackedVector2Array, seg: float, amp: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for k in poly.size():
+		var a := poly[k]
+		var b := poly[(k + 1) % poly.size()]
+		var n := maxi(1, int(a.distance_to(b) / seg))
+		for s in n:
+			var p := a.lerp(b, float(s) / n)
+			var j := _noise.get_noise_2d(p.x * 0.7, p.y * 0.7) * amp
+			var dir := (b - a).normalized()
+			out.append(p + Vector2(-dir.y, dir.x) * j)
+	return out
+
+func _land() -> void:
+	var levels: Array = []   # [polygon, top, bottom, sand?]
+	for p in layout.base_polygons():
+		levels.append([p, IslandLayout.BASE, IslandLayout.SEA_FLOOR, false])
+	for k in IslandLayout.TERRACES.size():
+		var t: Array = IslandLayout.TERRACES[k]
+		for p in layout.terrace_polygons(k):
+			var sand: bool = t[0] == "Strand" or t[0] == "Steg"
+			levels.append([p, t[2], IslandLayout.SEA_FLOOR if sand else t[2] - 14.0, sand])
+	for lv in levels:
+		var poly := _rough(lv[0], 3.0, 0.45)
+		_cap(poly, lv[1], lv[3])
+		_cliff(poly, lv[1], lv[2], lv[3])
+	# sea floor (seen through the river and the bay)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var f := IslandLayout.SEA_FLOOR + 0.2
+	_quad(st, Vector3(-300, f, -300), Vector3(300, f, -300), Vector3(300, f, 300), Vector3(-300, f, 300), Color(0.75, 0.68, 0.5), Vector3.UP)
+	_mesh(st, false)
+
+## Plateau top: Delaunay over the rough edge plus a jittered grid inside, flat with gentle
+## per-facet colour play; grass lightens toward the sun side.
+func _cap(poly: PackedVector2Array, h: float, sand: bool) -> void:
+	var pts := poly.duplicate()
+	var box := Rect2(poly[0], Vector2.ZERO)
+	for p in poly:
+		box = box.expand(p)
+	var step := 3.2
+	var y := box.position.y + step * 0.5
+	while y < box.end.y:
+		var x := box.position.x + step * 0.5
+		while x < box.end.x:
+			var p := Vector2(x + _rng.randf_range(-1.0, 1.0), y + _rng.randf_range(-1.0, 1.0))
+			if Geometry2D.is_point_in_polygon(p, poly) and _edge_dist(p, poly) > 1.2:
+				pts.append(p)
+			x += step
+		y += step
+	var tris := Geometry2D.triangulate_delaunay(pts)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, tris.size(), 3):
+		var a := pts[tris[i]]
+		var b := pts[tris[i + 1]]
+		var c := pts[tris[i + 2]]
+		var m := (a + b + c) / 3.0
+		if not Geometry2D.is_point_in_polygon(m, poly):
+			continue
+		var base := C_SAND if sand else C_GRASS.lerp(C_GRASS_HI, clampf(0.5 + _noise.get_noise_2d(m.x * 0.15, m.y * 0.15), 0.0, 1.0))
+		_tri(st, Vector3(a.x, h, a.y), Vector3(b.x, h, b.y), Vector3(c.x, h, c.y), _vary(base, 0.05), Vector3.UP)
+	_mesh(st, false)
+
+func _edge_dist(p: Vector2, poly: PackedVector2Array) -> float:
+	var d := INF
+	for k in poly.size():
+		d = minf(d, p.distance_to(Geometry2D.get_closest_point_to_segment(p, poly[k], poly[(k + 1) % poly.size()])))
+	return d
+
+## Cliff: a grass lip that hangs over a little, then rock in strata (each band nudged in or out),
+## darker toward the bottom. Every facet keeps its own colour – the chunky look of the reference.
+func _cliff(poly: PackedVector2Array, top: float, bottom: float, sand: bool) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cw := Geometry2D.is_polygon_clockwise(poly)
+	var rows: Array[float] = [top, top - 0.45]
+	var hh := top - 0.45
+	while hh > bottom + 0.1:
+		hh -= _rng.randf_range(1.8, 3.0)
+		rows.append(maxf(hh, bottom))
+	var n := poly.size()
+	# offsets per corner and row (outward positive)
+	var off: Array = []
+	for r in rows.size():
+		var row: Array[float] = []
+		for k in n:
+			var p := poly[k]
+			var o := 0.0
+			if r == 0:
+				o = 0.25   # grass lip overhang
+			elif r > 1:
+				o = _noise.get_noise_3d(p.x * 0.5, p.y * 0.5, r * 3.1) * 0.9 - 0.15 * r
+			row.append(o)
+		off.append(row)
+	for k in n:
+		var a := poly[k]
+		var b := poly[(k + 1) % n]
+		var d := (b - a).normalized()
+		var out := Vector2(d.y, -d.x) if not cw else Vector2(-d.y, d.x)
+		var na := _corner_normal(poly, k, cw)
+		var nb := _corner_normal(poly, (k + 1) % n, cw)
+		for r in rows.size() - 1:
+			var y0: float = rows[r]
+			var y1: float = rows[r + 1]
+			var a0 := a + na * float(off[r][k])
+			var b0 := b + nb * float(off[r][(k + 1) % n])
+			var a1 := a + na * float(off[r + 1][k])
+			var b1 := b + nb * float(off[r + 1][(k + 1) % n])
+			var col: Color
+			if r == 0:
+				col = C_SAND if sand else C_GRASS.darkened(0.08)
+			else:
+				col = C_ROCK.lerp(C_ROCK_DK, clampf((top - y0) / 14.0, 0.0, 1.0))
+				if sand:
+					col = col.lerp(C_SAND, 0.35)
+			var want := Vector3(out.x, 0, out.y)
+			_quad(st, Vector3(a0.x, y0, a0.y), Vector3(b0.x, y0, b0.y), Vector3(b1.x, y1, b1.y), Vector3(a1.x, y1, a1.y), _vary(col, 0.12), want)
+	# underside of the overhanging lip
+	_mesh(st, true)
+
+func _corner_normal(poly: PackedVector2Array, k: int, cw: bool) -> Vector2:
+	var n := poly.size()
+	var p0 := poly[(k - 1 + n) % n]
+	var p1 := poly[k]
+	var p2 := poly[(k + 1) % n]
+	var d1 := (p1 - p0).normalized()
+	var d2 := (p2 - p1).normalized()
+	var n1 := Vector2(d1.y, -d1.x) if not cw else Vector2(-d1.y, d1.x)
+	var n2 := Vector2(d2.y, -d2.x) if not cw else Vector2(-d2.y, d2.x)
+	return (n1 + n2).normalized()
+
+## Smooth sandy ribbons for the trodden paths, a hair above the grass.
+func _paths() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for path in IslandLayout.PATHS:
+		var line := PackedVector2Array()
+		for p in path:
+			line.append(Vector2(p.x, p.z))
+		for poly in Geometry2D.offset_polyline(line, 1.5, Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND):
+			var tri := Geometry2D.triangulate_polygon(poly)
+			for i in range(0, tri.size(), 3):
+				var v: Array[Vector3] = []
+				for q in 3:
+					var p := poly[tri[i + q]]
+					v.append(Vector3(p.x, layout.level_at(p.x, p.y) + 0.06, p.y))
+				if absf(v[0].y - v[1].y) > 1.0 or absf(v[0].y - v[2].y) > 1.0:
+					continue   # never drape a path down a cliff
+				_tri(st, v[0], v[1], v[2], _vary(C_PATH, 0.03), Vector3.UP)
+	_mesh(st, false)
 
 func _sea() -> void:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(520, 420)
-	pm.subdivide_width = 150
-	pm.subdivide_depth = 120
+	pm.size = Vector2(560, 460)
+	pm.subdivide_width = 110
+	pm.subdivide_depth = 90
 	var sm := ShaderMaterial.new()
 	sm.shader = Shader.new()
 	sm.shader.code = WATER_SHADER
@@ -144,7 +327,8 @@ func _sea() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
-## Row runs of cells nobody can walk on become 3 m tall boxes on layer 1 (rays hit them, nav avoids them).
+# ================================================================ blockers + navigation
+
 func _terrain_blockers() -> void:
 	var floor_cs := CollisionShape3D.new()
 	var fb := BoxShape3D.new()
@@ -172,6 +356,8 @@ func _block_box(pos: Vector3, size: Vector3) -> void:
 	_blockers.add_child(cs)
 
 func _block_round(pos: Vector3, r: float) -> void:
+	if not layout.walkable(pos.x, pos.z):
+		return
 	var cs := CollisionShape3D.new()
 	var c := CylinderShape3D.new()
 	c.radius = r
@@ -198,165 +384,385 @@ func bake_nav() -> void:
 	NavigationServer3D.bake_from_source_geometry_data(nm, src)
 	NavigationServer3D.region_set_navigation_mesh(nav_region.get_rid(), nm)
 
-# ---------------------------------------------------------------- wood: stairs, bridge, docks
+# ================================================================ wood: stairs, bridges, docks
 
-var _wood: StandardMaterial3D
+func _beam(st: SurfaceTool, a: Vector3, b: Vector3, w: float, h: float, col: Color) -> void:
+	var d := (b - a)
+	var f := d.normalized()
+	var side := f.cross(Vector3.UP)
+	if side.length() < 0.01:
+		side = Vector3.RIGHT
+	side = side.normalized()
+	var up := side.cross(f).normalized()
+	var sx := side * w / 2.0
+	var sy := up * h / 2.0
+	var c := [a - sx - sy, a + sx - sy, a + sx + sy, a - sx + sy, b - sx - sy, b + sx - sy, b + sx + sy, b - sx + sy]
+	var cen := (a + b) / 2.0
+	for q in [[0, 1, 2, 3], [4, 7, 6, 5], [0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0]]:
+		var p0: Vector3 = c[q[0]]
+		var p1: Vector3 = c[q[1]]
+		var p2: Vector3 = c[q[2]]
+		var p3: Vector3 = c[q[3]]
+		var face := (p0 + p1 + p2 + p3) / 4.0
+		_quad(st, p0, p1, p2, p3, _vary(col, 0.06), face - cen)
 
-## Weathered timber: long grain noise, no frame (UiArt.wood is a 9-patch panel, not for tiling).
-func _wood_mat() -> StandardMaterial3D:
-	if _wood:
-		return _wood
-	var n := FastNoiseLite.new()
-	n.seed = 8
-	n.frequency = 0.03
-	n.fractal_octaves = 4
-	var t := NoiseTexture2D.new()
-	t.width = 256
-	t.height = 256
-	t.seamless = true
-	t.noise = n
-	var g := Gradient.new()
-	g.set_color(0, Color(0.16, 0.1, 0.06))
-	g.set_color(1, Color(0.42, 0.29, 0.17))
-	t.color_ramp = g
-	_wood = StandardMaterial3D.new()
-	_wood.albedo_texture = t
-	_wood.roughness = 0.9
-	_wood.uv1_triplanar = true
-	_wood.uv1_scale = Vector3(0.25, 1.6, 0.25)   # stretched = long grain
-	return _wood
-
-func _plank(parent: Node3D, pos: Vector3, size: Vector3, yaw: float, pitch := 0.0) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = _wood_mat()
-	mi.position = pos
-	mi.rotation = Vector3(pitch, yaw, _rng.randf_range(-0.03, 0.03))
-	parent.add_child(mi)
-	return mi
-
-## Wooden steps laid into each ramp, with log stringers on both sides.
+## A staircase that runs out over the cliff like in the reference: treads, two heavy stringers,
+## posts down to the ground below and a handrail.
 func _stairs() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for r in IslandLayout.RAMPS:
 		var a: Vector3 = r[0]
 		var b: Vector3 = r[1]
 		var w: float = r[2]
-		var d := Vector2(b.x - a.x, b.z - a.z)
-		var len := d.length()
-		var dir := d / len
-		var yaw := atan2(-dir.x, -dir.y)
-		var side := Vector3(-dir.y, 0, dir.x)
-		var n := int(len / 0.7)
-		for k in n + 1:
-			var t := float(k) / n
-			var p := Vector3(lerpf(a.x, b.x, t), 0, lerpf(a.z, b.z, t))
-			p.y = layout.walk_height(p.x, p.z) + 0.04
-			_plank(self, p, Vector3(w - 0.4, 0.14, 0.5), yaw)
-		for s in [-1.0, 1.0]:
-			var pa: Vector3 = Vector3(a.x, 0, a.z) + side * (w / 2.0 - 0.1) * s
-			var pb: Vector3 = Vector3(b.x, 0, b.z) + side * (w / 2.0 - 0.1) * s
-			pa.y = layout.walk_height(a.x, a.z) + 0.15
-			pb.y = layout.walk_height(b.x, b.z) + 0.15
-			var mid: Vector3 = (pa + pb) / 2.0
-			var lg := _plank(self, mid, Vector3(0.28, 0.28, pa.distance_to(pb)), yaw)
-			lg.look_at_from_position(mid, pb, Vector3.UP)
+		_run(st, a, b, w, true)
+	_mesh(st, true)
+
+func _run(st: SurfaceTool, a: Vector3, b: Vector3, w: float, is_stairs: bool) -> void:
+	var len := Vector2(b.x - a.x, b.z - a.z).length()
+	var dir := Vector3(b.x - a.x, 0, b.z - a.z).normalized()
+	var side := dir.cross(Vector3.UP).normalized()
+	var n := int(len / (0.55 if is_stairs else 0.42))
+	var low := minf(layout.walk_height(a.x, a.z), layout.walk_height(b.x, b.z))
+	var prev_h := -INF
+	for k in n + 1:
+		var t := float(k) / n
+		var p := Vector3(lerpf(a.x, b.x, t), 0, lerpf(a.z, b.z, t))
+		var hgt := layout.walk_height(p.x, p.z)
+		if is_stairs and absf(hgt - prev_h) < 0.05 and k > 0 and k < n:
+			continue   # flat part on the plateau needs no treads
+		prev_h = hgt
+		_beam(st, p + Vector3(0, hgt - 0.06, 0) - side * (w / 2.0 - 0.1), p + Vector3(0, hgt - 0.06, 0) + side * (w / 2.0 - 0.1), 0.48 if is_stairs else 0.38, 0.14, _vary(C_WOOD, 0.1))
+	for s in [-1.0, 1.0]:
+		var prev := Vector3.ZERO
+		var m := maxi(2, int(len / 2.4))
+		for k in m + 1:
+			var t := float(k) / m
+			var p: Vector3 = Vector3(lerpf(a.x, b.x, t), 0, lerpf(a.z, b.z, t)) + side * (w / 2.0) * s
+			var hgt := layout.walk_height(p.x - side.x * s * 0.5, p.z - side.z * s * 0.5)
+			var top := Vector3(p.x, hgt + 1.0, p.z)
+			var foot := minf(layout.height(p.x, p.z), hgt) - 0.3
+			if not is_stairs:
+				foot = maxf(IslandLayout.RIVER_BED, minf(layout.height(p.x, p.z), hgt) - 0.3)
+			if foot < low - 0.5 or k == 0 or k == m or is_stairs:
+				_beam(st, Vector3(p.x, foot, p.z), top, 0.26, 0.26, C_WOOD_DK)
+			if k > 0:
+				_beam(st, prev, top, 0.16, 0.16, C_WOOD)
+				_beam(st, prev - Vector3(0, 1.05, 0), top - Vector3(0, 1.05, 0), 0.3, 0.42, C_WOOD_DK)   # stringer
+			prev = top
 
 func _bridges() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for br in IslandLayout.BRIDGES:
-		var a: Vector3 = br[0]
-		var b: Vector3 = br[1]
-		var w: float = br[2]
-		var d := Vector2(b.x - a.x, b.z - a.z)
-		var len := d.length()
-		var dir := d / len
-		var yaw := atan2(-dir.x, -dir.y) + PI / 2.0
-		var side := Vector3(-dir.y, 0, dir.x)
-		var n := int(len / 0.45)
-		for k in n + 1:
-			var t := float(k) / n
-			var p := Vector3(lerpf(a.x, b.x, t), 0, lerpf(a.z, b.z, t))
-			p.y = layout.walk_height(p.x, p.z) - 0.05
-			_plank(self, p, Vector3(0.4, 0.12, w), yaw + _rng.randf_range(-0.04, 0.04))
-		for s in [-1.0, 1.0]:
-			var prev := Vector3.ZERO
-			for k in 7:
-				var t := float(k) / 6.0
-				var p: Vector3 = Vector3(lerpf(a.x, b.x, t), 0, lerpf(a.z, b.z, t)) + side * (w / 2.0) * s
-				var top: float = layout.walk_height(p.x - side.x * s, p.z - side.z * s) + 0.9
-				var post := _plank(self, Vector3(p.x, top - 1.1, p.z), Vector3(0.22, 2.2, 0.22), 0.0)
-				post.rotation = Vector3.ZERO
-				var cur := Vector3(p.x, top, p.z)
-				if k > 0:
-					var rail := _plank(self, (prev + cur) / 2.0, Vector3(0.14, 0.14, prev.distance_to(cur)), 0.0)
-					rail.look_at_from_position((prev + cur) / 2.0, cur, Vector3.UP)
-				prev = cur
+		_run(st, br[0], br[1], br[2], false)
+	_mesh(st, true)
 
 func _docks() -> void:
-	var base := Vector3(36, 0, -33)
-	for k in 14:
-		var p := base + Vector3(0, 0, -k * 0.5)
-		p.y = 0.75
-		_plank(self, p, Vector3(2.6, 0.12, 0.42), 0.0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var a := Vector3(24, 0, -19.5)
+	var b := Vector3(17, 0, -25)
+	var dir := (b - a).normalized()
+	var side := dir.cross(Vector3.UP).normalized()
+	var len := a.distance_to(b)
+	for k in int(len / 0.42) + 1:
+		var p := a + dir * k * 0.42 + Vector3(0, 1.35, 0)
+		_beam(st, p - side * 1.3, p + side * 1.3, 0.38, 0.12, _vary(C_WOOD, 0.1))
 	for k in 4:
 		for s in [-1.0, 1.0]:
-			_plank(self, base + Vector3(1.2 * s, -0.4, -k * 2.2), Vector3(0.24, 2.6, 0.24), 0.0).rotation = Vector3.ZERO
+			var p: Vector3 = a + dir * (k * len / 3.0) + side * 1.3 * s
+			_beam(st, Vector3(p.x, -2.0, p.z), Vector3(p.x, 1.9, p.z), 0.26, 0.26, C_WOOD_DK)
+	_mesh(st, true)
 
-# ---------------------------------------------------------------- places
+# ================================================================ palisade, villages, pastures
+
+func _palisade() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var poly: Array = IslandLayout.TERRACES[2][1]
+	var gate := Vector2(16.6, 3.0)
+	var c := Vector2(IslandLayout.BIG_FIGHT.x, IslandLayout.BIG_FIGHT.z)
+	for e in [[poly[2], poly[3]], [poly[3], poly[4]], [poly[4], poly[5]], [poly[5], poly[6]]]:
+		var a: Vector2 = e[0]
+		var b: Vector2 = e[1]
+		var n := int(a.distance_to(b) / 0.55)
+		for k in n:
+			var p := a.lerp(b, (k + 0.5) / n)
+			p += (c - p).normalized() * 1.4
+			if p.distance_to(gate) < 2.6:
+				continue
+			var h := 2.4 + _rng.randf_range(-0.25, 0.3)
+			var y := layout.level_at(p.x, p.y)
+			_beam(st, Vector3(p.x, y - 0.3, p.y), Vector3(p.x, y + h, p.y), 0.42, 0.42, _vary(C_WOOD, 0.12))
+			_tri(st, Vector3(p.x - 0.21, y + h, p.y), Vector3(p.x + 0.21, y + h, p.y), Vector3(p.x, y + h + 0.5, p.y), C_WOOD_DK, Vector3(0, 0.3, 1))
+			_tri(st, Vector3(p.x, y + h, p.y - 0.21), Vector3(p.x, y + h, p.y + 0.21), Vector3(p.x, y + h + 0.5, p.y), C_WOOD_DK, Vector3(1, 0.3, 0))
+	_mesh(st, true)
+	for bp in [Vector3(-6, 0, -15), Vector3(7, 0, -15), Vector3(13, 0, -2), Vector3(-14, 0, -6)]:
+		add_child(LookA.banner(Vector3(bp.x, layout.level_at(bp.x, bp.z), bp.z)))
+
+## Longhouse: timber walls, steep thatch roof down low, crossed gable boards, dark door.
+func _house(st: SurfaceTool, pos: Vector3, yaw: float, size: Vector3) -> void:
+	var y := layout.level_at(pos.x, pos.z)
+	var basis := Basis(Vector3.UP, yaw)
+	var o := Vector3(pos.x, y, pos.z)
+	var hx := size.x / 2.0
+	var hz := size.z / 2.0
+	var wall := size.y
+	var ridge := wall + size.z * 0.75
+	var P := func(x: float, yy: float, z: float) -> Vector3: return o + basis * Vector3(x, yy, z)
+	# walls
+	var corners := [P.call(-hx, 0, -hz), P.call(hx, 0, -hz), P.call(hx, 0, hz), P.call(-hx, 0, hz)]
+	for k in 4:
+		var a: Vector3 = corners[k]
+		var b: Vector3 = corners[(k + 1) % 4]
+		var out := ((a + b) / 2.0 - o)
+		out.y = 0
+		_quad(st, a, b, b + Vector3(0, wall, 0), a + Vector3(0, wall, 0), _vary(C_WOOD, 0.08), out)
+	# gable triangles
+	for s in [-1.0, 1.0]:
+		_tri(st, P.call(hx * s, wall, -hz), P.call(hx * s, wall, hz), P.call(hx * s, ridge, 0), C_WOOD.darkened(0.1), basis * Vector3(s, 0, 0))
+	# roof (overhangs walls and eaves)
+	for s in [-1.0, 1.0]:
+		_quad(st, P.call(-hx - 0.6, ridge + 0.1, 0), P.call(hx + 0.6, ridge + 0.1, 0), P.call(hx + 0.6, wall - 0.5, (hz + 0.9) * s), P.call(-hx - 0.6, wall - 0.5, (hz + 0.9) * s), _vary(C_THATCH, 0.05), basis * Vector3(0, 1, s))
+	# crossed gable boards
+	for s in [-1.0, 1.0]:
+		for k in [-1.0, 1.0]:
+			_beam(st, P.call((hx + 0.6) * s, ridge + 0.1, 0), P.call((hx + 0.6) * s, ridge + 1.3, 0.9 * k), 0.16, 0.16, C_WOOD_DK)
+	_quad(st, P.call(-0.6, 0, hz + 0.02), P.call(0.6, 0, hz + 0.02), P.call(0.6, 1.9, hz + 0.02), P.call(-0.6, 1.9, hz + 0.02), Color(0.1, 0.06, 0.04), basis * Vector3(0, 0, 1))
+	var ext := Vector3(absf(cos(yaw)) * size.x + absf(sin(yaw)) * size.z, 3, absf(sin(yaw)) * size.x + absf(cos(yaw)) * size.z)
+	_block_box(Vector3(pos.x, 1.5, pos.z), ext * 0.9)
+
+func _village(c: Vector3, face: float) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var spots := [[Vector3(-7, 0, -6), 0.15, Vector3(9, 2.4, 5.0)], [Vector3(5, 0, -8), -0.3, Vector3(8, 2.2, 4.6)], [Vector3(-9, 0, 5), 1.35, Vector3(7, 2.2, 4.2)], [Vector3(8, 0, 5), 1.7, Vector3(6, 2.0, 3.8)]]
+	for s in spots:
+		var off: Vector3 = (s[0] as Vector3).rotated(Vector3.UP, face)
+		_house(st, c + off, s[1] + face, s[2])
+	_mesh(st, true)
+	_fire(c + Vector3(1.0, 0, 0.5).rotated(Vector3.UP, face), false)
+	for it in [["barrels.glb", BATTLE, Vector3(3, 0, -3)], ["crates.glb", BATTLE, Vector3(-3, 0, -1.5)], ["cart.glb", PACK, Vector3(3.5, 0, 3.5)], ["well_a.glb", PACK, Vector3(-3, 0, 2.5)]]:
+		var p: Vector3 = c + (it[2] as Vector3).rotated(Vector3.UP, face)
+		_put(it[1] + it[0], p, _rng.randf() * TAU, 1.1)
+		_block_round(p, 0.7)
+
+func _fence_loop(st: SurfaceTool, pts: Array) -> void:
+	for k in pts.size():
+		var a: Vector3 = pts[k]
+		var b: Vector3 = pts[(k + 1) % pts.size()]
+		var n := maxi(1, int(a.distance_to(b) / 2.2))
+		var prev := Vector3.ZERO
+		for s in n + 1:
+			var p := a.lerp(b, float(s) / n)
+			var y := layout.level_at(p.x, p.z)
+			_beam(st, Vector3(p.x, y - 0.2, p.z), Vector3(p.x, y + 1.1, p.z), 0.2, 0.2, C_WOOD_DK)
+			var top := Vector3(p.x, y + 0.95, p.z)
+			if s > 0:
+				_beam(st, prev, top, 0.12, 0.12, C_WOOD)
+				_beam(st, prev - Vector3(0, 0.45, 0), top - Vector3(0, 0.45, 0), 0.12, 0.12, C_WOOD)
+			prev = top
+
+func _pastures() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_fence_loop(st, [Vector3(-16, 0, -36), Vector3(4, 0, -38.5), Vector3(5, 0, -31.5), Vector3(-3, 0, -28.5), Vector3(-17, 0, -27)])
+	_fence_loop(st, [Vector3(12, 0, 28), Vector3(26, 0, 22), Vector3(36, 0, 26), Vector3(34, 0, 36), Vector3(16, 0, 37)])
+	_fence_loop(st, [Vector3(38, 0, 12), Vector3(50, 0, 12), Vector3(50, 0, 22), Vector3(40, 0, 22)])
+	_mesh(st, true)
+
+# ================================================================ vegetation + rocks
+
+func _pine(st: SurfaceTool, p: Vector3, s: float) -> void:
+	var col := _vary(C_PINE, 0.12)
+	_beam(st, p + Vector3(0, -0.2, 0), p + Vector3(0, 1.1 * s, 0), 0.32 * s, 0.32 * s, C_TRUNK)
+	var y := 0.8 * s
+	for k in 3:
+		var r := (1.25 - k * 0.3) * s
+		var hh := 1.5 * s
+		var seg := 7
+		var rot := _rng.randf() * TAU
+		for i in seg:
+			var a0 := rot + TAU * i / seg
+			var a1 := rot + TAU * (i + 1) / seg
+			var b0 := p + Vector3(cos(a0) * r, y, sin(a0) * r)
+			var b1 := p + Vector3(cos(a1) * r, y, sin(a1) * r)
+			var tip := p + Vector3(0, y + hh, 0)
+			var c := col.lightened(0.08) if i < seg / 2 else col   # sun side a bit lighter
+			_tri(st, b0, b1, tip, c, (b0 + b1) / 2.0 - p + Vector3(0, r * 0.6, 0))
+			_tri(st, b0, b1, p + Vector3(0, y, 0), col.darkened(0.3), Vector3.DOWN)
+		y += hh * 0.55
+
+func _blob(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, detail := 1) -> void:
+	var ico := _ico(detail)
+	var verts: Array = ico[0]
+	var faces: Array = ico[1]
+	var vv: Array[Vector3] = []
+	for v in verts:
+		var q: Vector3 = v * (1.0 + _rng.randf_range(-0.12, 0.12))
+		vv.append(c + Vector3(q.x * r.x, q.y * r.y, q.z * r.z))
+	for f in faces:
+		var a: Vector3 = vv[f[0]]
+		var b: Vector3 = vv[f[1]]
+		var d: Vector3 = vv[f[2]]
+		var m := (a + b + d) / 3.0
+		var shade := 1.0 + (m.y - c.y) / maxf(r.y, 0.01) * 0.12
+		_tri(st, a, b, d, _vary(Color(col.r * shade, col.g * shade, col.b * shade), 0.05), m - c)
+
+var _ico_cache := {}
+
+func _ico(detail: int) -> Array:
+	if _ico_cache.has(detail):
+		return _ico_cache[detail]
+	var t := (1.0 + sqrt(5.0)) / 2.0
+	var verts: Array = [Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0), Vector3(0, -1, t), Vector3(0, 1, t),
+		Vector3(0, -1, -t), Vector3(0, 1, -t), Vector3(t, 0, -1), Vector3(t, 0, 1), Vector3(-t, 0, -1), Vector3(-t, 0, 1)]
+	for i in verts.size():
+		verts[i] = (verts[i] as Vector3).normalized()
+	var faces: Array = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+		[3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]]
+	for d in detail:
+		var nf: Array = []
+		var mid := {}
+		for f in faces:
+			var m: Array[int] = []
+			for e in [[f[0], f[1]], [f[1], f[2]], [f[2], f[0]]]:
+				var key := "%d_%d" % [mini(e[0], e[1]), maxi(e[0], e[1])]
+				if not mid.has(key):
+					verts.append(((verts[e[0]] + verts[e[1]]) / 2.0).normalized())
+					mid[key] = verts.size() - 1
+				m.append(mid[key])
+			nf.append([f[0], m[0], m[2]])
+			nf.append([f[1], m[1], m[0]])
+			nf.append([f[2], m[2], m[1]])
+			nf.append([m[0], m[1], m[2]])
+		faces = nf
+	_ico_cache[detail] = [verts, faces]
+	return _ico_cache[detail]
+
+func _round_tree(st: SurfaceTool, p: Vector3, s: float) -> void:
+	_beam(st, p + Vector3(0, -0.2, 0), p + Vector3(0, 1.6 * s, 0), 0.34 * s, 0.34 * s, C_TRUNK)
+	var col := _vary(C_LEAF, 0.12)
+	_blob(st, p + Vector3(0, 2.3 * s, 0), Vector3(1.3, 1.15, 1.3) * s, col, 0)
+	_blob(st, p + Vector3(0.6 * s, 1.9 * s, 0.3 * s), Vector3(0.8, 0.7, 0.8) * s, col.lightened(0.05), 0)
+
+## Trees in clumps like the reference: thick around the villages and on the forest terrace,
+## lines along cliff rims, bushes beside the paths; big grey rocks piled at cliff feet.
+func _vegetation() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var clumps := [[Vector2(-50, -16), 7.0, 14], [Vector2(-30, -28), 5.0, 8], [Vector2(-48, 6), 7.0, 16], [Vector2(-36, 20), 8.0, 22],
+		[Vector2(-20, 28), 6.0, 12], [Vector2(-52, 18), 5.0, 9], [Vector2(-6, -36), 3.5, 5], [Vector2(52, -14), 6.0, 12],
+		[Vector2(42, -24), 4.0, 6], [Vector2(54, 10), 5.0, 10], [Vector2(44, 30), 5.0, 8], [Vector2(-16, 14), 3.0, 5]]
+	for cl in clumps:
+		for k in int(cl[2]):
+			var a := _rng.randf() * TAU
+			var d := sqrt(_rng.randf()) * float(cl[1])
+			var q: Vector2 = cl[0] + Vector2(cos(a), sin(a)) * d
+			_tree(st, q)
+	# solitary trees and bushes along the paths
+	var tries := 0
+	var placed := 0
+	while placed < 120 and tries < 3000:
+		tries += 1
+		var x := _rng.randf_range(-56, 56)
+		var z := _rng.randf_range(-40, 40)
+		var dp := layout.path_distance(x, z)
+		if not layout.walkable(x, z) or dp < 2.4 or dp > 6.0:
+			continue
+		if Vector2(x, z).distance_to(Vector2(IslandLayout.BIG_FIGHT.x, IslandLayout.BIG_FIGHT.z)) < 11.0:
+			continue
+		if _rng.randf() < 0.3:
+			_tree(st, Vector2(x, z))
+		else:
+			var y := layout.level_at(x, z)
+			_blob(st, Vector3(x, y + 0.35, z), Vector3(0.8, 0.55, 0.8) * _rng.randf_range(0.8, 1.4), _vary(C_LEAF.darkened(0.1), 0.1), 0)
+		placed += 1
+	var veg := _mesh(st, true)
+	var vm := _flat_mat.duplicate() as StandardMaterial3D
+	vm.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER   # trees right in front of the close camera dissolve
+	vm.distance_fade_min_distance = 5.0
+	vm.distance_fade_max_distance = 9.0
+	veg.material_override = vm
+	_rocks()
+
+func _tree(st: SurfaceTool, q: Vector2) -> void:
+	if not layout.walkable(q.x, q.y) or layout.path_distance(q.x, q.y) < 2.6:
+		return
+	var y := layout.level_at(q.x, q.y)
+	var p := Vector3(q.x, y, q.y)
+	if _rng.randf() < 0.62:
+		_pine(st, p, _rng.randf_range(0.9, 1.35))
+	else:
+		_round_tree(st, p, _rng.randf_range(0.8, 1.15))
+	_block_round(p, 0.45)
+
+## Grey boulders heaped at the feet of the cliffs (on the lower ground) and a few on top.
+func _rocks() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in IslandLayout.TERRACES.size():
+		var t: Array = IslandLayout.TERRACES[k]
+		if t[0] == "Strand" or t[0] == "Steg":
+			continue
+		for poly in layout.terrace_polygons(k):
+			var cw := Geometry2D.is_polygon_clockwise(poly)
+			for e in poly.size():
+				var a := poly[e]
+				var b := poly[(e + 1) % poly.size()]
+				var d := (b - a).normalized()
+				var out := Vector2(d.y, -d.x) if not cw else Vector2(-d.y, d.x)
+				var n := int(a.distance_to(b) / 5.0)
+				for s in n:
+					if _rng.randf() > 0.55:
+						continue
+					var p := a.lerp(b, (s + _rng.randf()) / maxf(n, 1)) + out * _rng.randf_range(0.8, 2.2)
+					var ground := layout.height(p.x, p.y)
+					if ground < 0.6 or ground > float(t[2]) - 1.0 or layout.path_distance(p.x, p.y) < 2.5:
+						continue
+					var r := _rng.randf_range(0.9, 2.2)
+					_blob(st, Vector3(p.x, ground + r * 0.35, p.y), Vector3(r, r * 0.8, r), _vary(C_ROCK, 0.08), 0)
+					_block_round(Vector3(p.x, 0, p.y), r * 0.8)
+	for k in 14:   # sea stacks and boulders in the surf
+		var a := _rng.randf() * TAU
+		var p := Vector2(cos(a) * 64.0, sin(a) * 44.0)
+		if layout.height(p.x, p.y) > -2.0:
+			continue
+		var r := _rng.randf_range(1.2, 3.0)
+		_blob(st, Vector3(p.x, r * 0.2, p.y), Vector3(r, r * 0.9, r), _vary(C_ROCK, 0.08), 0)
+	_mesh(st, true)
+
+# ================================================================ props, fires, camp, markers
 
 func _put(path: String, pos: Vector3, rot: float, scale: float, keep_material := false) -> Node3D:
 	if not ResourceLoader.exists(path):
 		return null
 	var n: Node3D = (load(path) as PackedScene).instantiate()
-	pos.y = layout.walk_height(pos.x, pos.z) + pos.y
+	pos.y = layout.level_at(pos.x, pos.z) + pos.y
 	n.position = pos
 	n.rotation.y = rot
 	n.scale = Vector3.ONE * scale
 	add_child(n)
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		if not keep_material:
-			(mi as MeshInstance3D).material_override = LookA.prop_material_hq()
+			(mi as MeshInstance3D).material_override = LookA.prop_material()
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return n
 
-## Palisade on the plateau's east and north-east rim (the river side), banners inside.
-func _palisade() -> void:
-	var poly: Array = IslandLayout.TERRACES[2][0]
-	for e in [[poly[1], poly[2]], [poly[2], poly[3]]]:
-		var a: Vector2 = e[0]
-		var b: Vector2 = e[1]
-		var len := a.distance_to(b)
-		var dir := (b - a) / len
-		var inward := Vector2(-dir.y, dir.x)
-		var c := Vector2(IslandLayout.BIG_FIGHT.x, IslandLayout.BIG_FIGHT.z)
-		if inward.dot(c - a) < 0.0:
-			inward = -inward
-		var n := int(len / 2.6)
-		for k in n:
-			var p := a.lerp(b, (k + 0.5) / n) + inward * 2.2
-			if p.distance_to(Vector2(16, 6)) < 5.0:
-				continue   # gate toward the stairs down to the river
-			_put(PACK + "palisade_wall.glb", Vector3(p.x, -0.1, p.y), atan2(-dir.x, -dir.y) + PI / 2.0, 1.25)
-	for bp in [Vector3(-4, 0, -14), Vector3(8, 0, -16), Vector3(12, 0, 0)]:
-		var b := LookA.banner(Vector3(bp.x, layout.walk_height(bp.x, bp.z), bp.z))
-		add_child(b)
-
 func _fire(pos: Vector3, big: bool) -> void:
 	var f := Node3D.new()
-	f.position = Vector3(pos.x, layout.walk_height(pos.x, pos.z), pos.z)
+	f.position = Vector3(pos.x, layout.level_at(pos.x, pos.z), pos.z)
 	add_child(f)
-	var s := 2.2 if big else 1.4
+	var s := 2.0 if big else 1.3
 	var bf: Node3D = (load(BATTLE + "bonfire_big.glb") as PackedScene).instantiate()
 	bf.scale = Vector3.ONE * s
 	bf.position.y = 0.345 * s - 0.06
 	f.add_child(bf)
 	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.55, 0.25)
-	l.light_energy = 6.0 if big else 4.0
-	l.omni_range = 11.0 if big else 8.0
+	l.light_color = Color(1.0, 0.6, 0.3)
+	l.light_energy = 2.5 if big else 1.6
+	l.omni_range = 7.0
 	l.position.y = 1.4
-	l.shadow_enabled = big and not LookA.is_web()
 	f.add_child(l)
 	var fp := LookA.fire_particles()
 	fp.position.y = 0.4 * s
@@ -369,129 +775,28 @@ func _fire(pos: Vector3, big: bool) -> void:
 	f.add_child(fl)
 	_block_round(f.position, 0.5 * s)
 
-## Placeholder longhouse: timber walls, steep thatch roof, crossed gable ends (Meshy houses in step 4).
-func _house(pos: Vector3, yaw: float, size: Vector3) -> void:
-	var root := Node3D.new()
-	root.position = Vector3(pos.x, layout.walk_height(pos.x, pos.z) - 0.1, pos.z)
-	root.rotation.y = yaw
-	add_child(root)
-	var wall := MeshInstance3D.new()
-	var wb := BoxMesh.new()
-	wb.size = Vector3(size.x, size.y, size.z)
-	wall.mesh = wb
-	wall.material_override = _wood_mat()
-	wall.position.y = size.y / 2.0
-	root.add_child(wall)
-	var thatch := StandardMaterial3D.new()
-	thatch.albedo_color = Color(0.55, 0.43, 0.26)
-	thatch.albedo_texture = load("res://assets/textures/ground/grass_albedo.jpg")
-	thatch.uv1_triplanar = true
-	thatch.uv1_scale = Vector3.ONE * 0.5
-	thatch.roughness = 1.0
-	var rh := size.z * 0.62
-	for s in [-1.0, 1.0]:
-		var roof := MeshInstance3D.new()
-		var rb := BoxMesh.new()
-		var slope := sqrt(pow(size.z / 2.0 + 0.5, 2) + rh * rh)
-		rb.size = Vector3(size.x + 1.0, 0.35, slope)
-		roof.mesh = rb
-		roof.material_override = thatch
-		var ang := atan2(rh, size.z / 2.0 + 0.5)
-		roof.rotation.x = ang * s   # both halves lean in to the ridge
-		roof.position = Vector3(0, size.y + rh / 2.0, (size.z / 4.0 + 0.25) * s)
-		root.add_child(roof)
-	for s in [-1.0, 1.0]:   # crossed gable boards
-		for k in [-1.0, 1.0]:
-			var g := _plank(root, Vector3((size.x / 2.0 + 0.5) * s, size.y + rh + 0.4, 0.35 * k), Vector3(0.15, 1.6, 0.2), 0.0)
-			g.rotation = Vector3(0.6 * k, 0, 0)
-	var door := MeshInstance3D.new()
-	var db := BoxMesh.new()
-	db.size = Vector3(1.2, 1.9, 0.1)
-	door.mesh = db
-	var dm := StandardMaterial3D.new()
-	dm.albedo_color = Color(0.08, 0.05, 0.03)
-	door.material_override = dm
-	door.position = Vector3(0, 0.95, size.z / 2.0 + 0.02)
-	root.add_child(door)
-	# blocker in world space (axis-aligned box around the rotated house is enough for a graybox)
-	var ext := Vector3(absf(cos(yaw)) * size.x + absf(sin(yaw)) * size.z, 3, absf(sin(yaw)) * size.x + absf(cos(yaw)) * size.z)
-	_block_box(Vector3(pos.x, 1.5, pos.z), ext * 0.92)
-
-func _village(c: Vector3, face: float) -> void:
-	var spots := [[Vector3(-7, 0, -5), 0.2, Vector3(9, 2.6, 4.6)], [Vector3(6, 0, -6), -0.35, Vector3(8, 2.4, 4.2)], [Vector3(-8, 0, 6), 1.4, Vector3(7, 2.2, 4.0)]]
-	for s in spots:
-		var off: Vector3 = (s[0] as Vector3).rotated(Vector3.UP, face)
-		_house(c + off, s[1] + face, s[2])
-	_fire(c + Vector3(1.5, 0, 1.0).rotated(Vector3.UP, face), false)
-	for k in 6:
-		var a := face + 2.6 + k * 0.35
-		_put(PACK + "fence_a.glb", c + Vector3(cos(a), 0, sin(a)) * 11.0, a + PI / 2.0, 1.2)
-	for it in [["barrels.glb", BATTLE, Vector3(3, 0, -3)], ["crates.glb", BATTLE, Vector3(-3, 0, -1.5)], ["cart.glb", PACK, Vector3(4, 0, 4)], ["well_a.glb", PACK, Vector3(-2.5, 0, 3.5)]]:
-		var p: Vector3 = c + (it[2] as Vector3).rotated(Vector3.UP, face)
-		_put(it[1] + it[0], p, _rng.randf() * TAU, 1.1)
-		_block_round(p, 0.7)
-
-## Pines where the land is free of paths: a forest band south of the meadow (cover for the
-## ambush), clumps around the villages and along the cliff rims.
-func _forest() -> void:
-	var placed := 0
-	var tries := 0
-	while placed < 230 and tries < 6000:
-		tries += 1
-		var x := _rng.randf_range(IslandLayout.X0 + 2, IslandLayout.X0 + IslandLayout.W - 2)
-		var z := _rng.randf_range(IslandLayout.Z0 + 2, IslandLayout.Z0 + IslandLayout.H - 2)
-		var h := layout.height(x, z)
-		if h < 0.6:
-			continue
-		var dp := layout.path_distance(x, z)
-		var forest_band := x > -32 and x < 12 and z > 9 and z < 36
-		var near_village := Vector2(x, z).distance_to(Vector2(IslandLayout.SPAWN.x, IslandLayout.SPAWN.z)) < 18 or Vector2(x, z).distance_to(Vector2(IslandLayout.GOAL.x, IslandLayout.GOAL.z)) < 17
-		var plaza := Vector2(x, z).distance_to(Vector2(IslandLayout.BIG_FIGHT.x, IslandLayout.BIG_FIGHT.z)) < 13
-		if dp < 3.5 or plaza:
-			continue
-		var want := 0.75 if forest_band else (0.25 if near_village else 0.12)
-		if _rng.randf() > want:
-			continue
-		if not layout.walkable(x, z) and not forest_band:
-			continue
-		var tall := _rng.randf() < 0.7
-		_put(BATTLE + ("pine_tall.glb" if tall else "pine_small.glb"), Vector3(x, -0.1, z), _rng.randf() * TAU, _rng.randf_range(1.6, 2.6))
-		if layout.walkable(x, z):
-			_block_round(Vector3(x, 0, z), 0.4)
-		placed += 1
-	for k in 70:   # bushes and ferns along the paths, rocks on the cliffs
-		var x := _rng.randf_range(-58, 58)
-		var z := _rng.randf_range(-38, 38)
-		if layout.height(x, z) < 0.6:
-			continue
-		var dp := layout.path_distance(x, z)
-		if dp > 2.5 and dp < 7.0:
-			_put(PACK + ["bush_a.glb", "bush_b.glb", "fern_a.glb", "fern_b.glb", "grass_tall.glb"][k % 5], Vector3(x, 0, z), _rng.randf() * TAU, _rng.randf_range(1.0, 1.6))
-		elif not layout.walkable(x, z):
-			_put(BATTLE + ("boulder.glb" if k % 2 else "cliff_rock.glb"), Vector3(x, -0.3, z), _rng.randf() * TAU, _rng.randf_range(1.5, 3.0))
-
-## The big fight: three bonfires, weapons and rocks on the plateau (dressed like the benchmark).
 func _battle_camp() -> void:
 	var c := IslandLayout.BIG_FIGHT
 	_fire(c + Vector3(-7, 0, -6), true)
 	_fire(c + Vector3(6, 0, -8), true)
-	_fire(c + Vector3(10, 0, 3), true)
+	_fire(c + Vector3(9, 0, 4), true)
 	for k in 10:
 		var p := c + Vector3(_rng.randf_range(-9, 9), 0, _rng.randf_range(-8, 7))
 		var ax := _put(BATTLE + "axe.glb", p + Vector3(0, 0.06, 0), _rng.randf() * TAU, 1.0, true)
 		if ax:
 			ax.rotation.x = -PI / 2
-	for k in 5:
-		var p := c + Vector3(_rng.randf_range(-12, 12), 0, _rng.randf_range(-12, 10))
-		_put(BATTLE + "boulder.glb", p + Vector3(0, -0.3, 0), _rng.randf() * TAU, _rng.randf_range(1.4, 2.2))
-		_block_round(p, 0.9)
-
-# ---------------------------------------------------------------- markers
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for q in [Vector2(-12, -12), Vector2(-9, -16), Vector2(12, -12), Vector2(-14, 2)]:
+		var r := _rng.randf_range(1.8, 2.8)
+		_blob(st, Vector3(q.x, layout.level_at(q.x, q.y) + r * 0.3, q.y), Vector3(r, r * 0.85, r), _vary(C_ROCK, 0.08), 0)
+		_block_round(Vector3(q.x, 0, q.y), r * 0.8)
+	_mesh(st, true)
 
 func _markers() -> void:
 	for a in IslandLayout.AMBUSHES:
-		_marker(a[1], ("Hinterhalt · " + a[0]) + (" (Abstecher)" if a[2] else ""), Color(0.9, 0.25, 0.15), 3.0)
-	_marker(IslandLayout.BIG_FIGHT, "Großer Kampf", UiArt.GOLD, 7.0)
+		_marker(a[1], ("Hinterhalt · " + a[0]) + (" (Abstecher)" if a[2] else ""), Color(0.85, 0.2, 0.12), 3.0)
+	_marker(IslandLayout.BIG_FIGHT, "Großer Kampf", Color(0.95, 0.7, 0.2), 7.0)
 	_marker(IslandLayout.GOAL, "Ziel", UiArt.BONE, 3.0)
 
 func _marker(at: Vector3, text: String, col: Color, r: float) -> void:
@@ -511,22 +816,21 @@ void fragment() {
 	float ring = smoothstep(0.8, 0.9, r) * (1.0 - smoothstep(0.93, 1.0, r));
 	float dash = step(0.5, fract(atan(UV.y - 0.5, UV.x - 0.5) * 4.0));
 	ALBEDO = tint;
-	ALPHA = ring * dash * 0.65;
+	ALPHA = ring * dash * 0.7;
 }
 """
 	sm.set_shader_parameter("tint", col)
 	qm.material = sm
 	ring.mesh = qm
-	ring.position = Vector3(at.x, y + 0.08, at.z)
+	ring.position = Vector3(at.x, y + 0.1, at.z)
 	add_child(ring)
 	var l := Label3D.new()
 	l.text = text.to_upper()
 	l.font = UiArt.title_font()
 	l.font_size = 64
-	l.pixel_size = 0.01
-	l.modulate = Color(col, 0.9)
+	l.modulate = Color(col, 0.95)
 	l.outline_size = 12
-	l.outline_modulate = Color(0, 0, 0, 0.75)
+	l.outline_modulate = Color(0, 0, 0, 0.6)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	l.fixed_size = true
