@@ -68,5 +68,6 @@ static var stats := {
 static var berserker_interval := 10.0
 static var berserker_windup := 2.5
 static var berserker_radius := 3.0
+static var dodge_window := 0.9   ## s before the berserker's chop lands: fighters (not shields) leap back
 static var berserker_aoe := 165.0
 static var start_delay := 2.0

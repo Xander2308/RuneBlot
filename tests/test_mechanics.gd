@@ -256,3 +256,18 @@ func test_health_bars_show_only_for_the_hurt_and_the_badly_wounded() -> void:
 	await _frames(2)
 	assert_true(w._hp_root.visible, "below half: the bar stays")
 	b.queue_free()
+
+func test_fighters_leap_back_from_the_berserkers_swing_but_shields_brace() -> void:
+	var b := _battle([["warrior", TroopMember.Role.WARRIOR, Vector3(2.4, 0, 0)], ["shield", TroopMember.Role.SHIELD, Vector3(-2.4, 0, 0)]], [], Vector3(0, 0, 0))
+	await _frames(2)
+	var bz: Berserker = _unit(b, "berserker")[0]
+	var w: CombatUnit = _unit(b, "warrior")[0]
+	var sh: CombatUnit = _unit(b, "shield")[0]
+	w.charged = true   # no boar-snout stagger here: it would break the windup
+	bz.start_windup()
+	var t_end := b.clock + BattleTuning.berserker_windup - 0.05
+	while b.clock < t_end:
+		await tree.physics_frame
+	assert_true(w.pos2().distance_to(bz.pos2()) > BattleTuning.berserker_radius, "the warrior leapt clear (%.2f m)" % w.pos2().distance_to(bz.pos2()))
+	assert_true(sh.pos2().distance_to(bz.pos2()) < BattleTuning.berserker_radius, "the shield braced and stood")
+	b.queue_free()

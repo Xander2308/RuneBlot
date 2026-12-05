@@ -469,6 +469,16 @@ func _act(dt: float) -> void:
 	var dist := to.length()
 	var ranged := attack_range > 3.0
 	var move := Vector2.ZERO
+	var danger := _berserker_threat()
+	if danger != Vector2.INF and not is_rooted() and not is_stunned() and dt > 0.0:
+		var away := (pos2() - danger).normalized() if pos2().distance_to(danger) > 0.01 else Vector2.RIGHT
+		if _hit_at < 0.0:
+			_play("run")
+		velocity = Vector3(away.x, 0, away.y) * speed * 1.5 * battle.world_speed   # a leap back, not a stroll
+		move_and_slide()
+		global_position.y = 0.0
+		rotation.y = atan2(-to.x, -to.y)   # backing off, eyes on the foe
+		return
 	if not ranged and battle.mechanics:
 		var goal := _engage_point(target)   # its own side of the foe: attackers surround, never queue
 		var g := goal - pos2()
@@ -526,6 +536,16 @@ func _form_up(delta: float) -> void:
 	_play("run")
 
 ## Push away from own-side fighters closer than battle.personal_space (stronger the closer).
+## The centre of a berserker swing about to land on this fighter, or Vector2.INF. Shields brace instead.
+func _berserker_threat() -> Vector2:
+	if not battle.mechanics or team != Team.TROOP or kind == "shield":
+		return Vector2.INF
+	for e in battle.living(Team.ENEMY):
+		if e is Berserker and e.windup_left > 0.0 and e.windup_left <= BattleTuning.dodge_window \
+				and e.pos2().distance_to(pos2()) < BattleTuning.berserker_radius + radius + 0.2:
+			return e.pos2()
+	return Vector2.INF
+
 const ENGAGE_SPREAD := 1.15   ## rad: two comrades on one foe keep at least this far apart around it
 ## Where to stand to strike `t`: on the circle of reach round it, turned away from the comrades
 ## already fighting it, so three warriors on one raider stand round him, not in a line.
