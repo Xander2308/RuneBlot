@@ -200,3 +200,19 @@ func test_reaching_the_goal_shows_a_summary() -> void:
 	assert_true("1 / 5" in text, "it counts the ambushes (%s)" % text)
 	assert_true("Knochen" in text, "it lists the loot")
 	s.queue_free()
+
+func test_a_house_between_camera_and_troop_fades_as_a_whole() -> void:
+	var s := await _scene()
+	var w: IslandWorld = s.world
+	assert_true(w.houses.size() >= 8, "every house is its own piece (%d)" % w.houses.size())
+	var h: MeshInstance3D = w.houses[0]
+	var c: Vector3 = h.get_meta("centre")
+	var cam := c + Vector3(0, 8, 9)
+	var focus := c - Vector3(0, 0, 6)   # looking through the house
+	for i in 60:
+		w.update_house_fade(cam, focus, 1.0 / 60.0)
+	assert_true(float(h.material_override.get_shader_parameter("fade_all")) > 0.6, "the house in the way dissolves")
+	for i in 120:
+		w.update_house_fade(c + Vector3(40, 8, 40), c + Vector3(40, 0, 30), 1.0 / 60.0)
+	assert_true(float(h.material_override.get_shader_parameter("fade_all")) < 0.1, "out of the way it comes back")
+	s.queue_free()

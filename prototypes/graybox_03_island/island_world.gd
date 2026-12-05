@@ -127,6 +127,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 uniform vec3 focus = vec3(0.0, -1000.0, 0.0);
 uniform float hole = 0.0;
+uniform float fade_all = 0.0;   // a whole house standing in the way
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float bayer(vec2 p) {
@@ -138,7 +139,7 @@ void fragment() {
 	ALBEDO = pow(COLOR.rgb, vec3(2.2));
 	ROUGHNESS = 0.92;
 	vec3 cam = CAMERA_POSITION_WORLD;
-	float fade = 1.0 - smoothstep(5.0, 9.0, distance(wpos, cam));
+	float fade = 1.0 - smoothstep(6.5, 11.0, distance(wpos, cam));   // anything this close to the lens is in the way
 	if (hole > 0.0) {
 		vec3 d = focus - cam;
 		float t = clamp(dot(wpos - cam, d) / dot(d, d), 0.0, 1.0);
@@ -146,6 +147,7 @@ void fragment() {
 		float tube = (1.0 - smoothstep(hole * 0.6, hole, r)) * smoothstep(0.15, 0.3, t) * (1.0 - smoothstep(0.92, 1.02, t));
 		fade = max(fade, tube * 0.93);
 	}
+	fade = max(fade, fade_all);
 	if (fade > bayer(FRAGCOORD.xy)) discard;
 }
 """
@@ -160,9 +162,28 @@ func _see_mat() -> ShaderMaterial:
 
 ## Opens the see-through tube toward a point (radius 0 closes it).
 func see_through(point: Vector3, radius: float) -> void:
-	if _veg_mat:
-		_veg_mat.set_shader_parameter("focus", point + Vector3(0, 1.0, 0))
-		_veg_mat.set_shader_parameter("hole", radius)
+	for m in [_veg_mat] + _house_mats:
+		if m:
+			m.set_shader_parameter("focus", point + Vector3(0, 1.0, 0))
+			m.set_shader_parameter("hole", radius)
+
+var houses: Array[MeshInstance3D] = []
+var _house_mats: Array[ShaderMaterial] = []
+
+## Houses dissolve as a whole (not just a hole) while the line from the camera to the troop
+## passes through them.
+func update_house_fade(cam: Vector3, focus: Vector3, delta: float) -> void:
+	var a := Vector2(cam.x, cam.z)
+	var b := Vector2(focus.x, focus.z)
+	for h in houses:
+		var c: Vector3 = h.get_meta("centre")
+		var r: float = h.get_meta("radius")
+		var p := Geometry2D.get_closest_point_to_segment(Vector2(c.x, c.z), a, b)
+		var in_way := p.distance_to(Vector2(c.x, c.z)) < r and p.distance_to(b) > 1.5
+		var m := h.material_override as ShaderMaterial
+		var cur = m.get_shader_parameter("fade_all")
+		var f: float = float(cur) if cur != null else 0.0
+		m.set_shader_parameter("fade_all", move_toward(f, 0.85 if in_way else 0.0, delta * 2.5))
 
 ## An ambush that has been sprung loses its ground marking.
 func clear_marker(name: String) -> void:
@@ -846,10 +867,21 @@ func _village(c: Vector3, face: float) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var spots := [[Vector3(-7, 0, -5), 0.15, Vector3(8.5, 2.3, 4.8)], [Vector3(5, 0, -7), -0.3, Vector3(7.5, 2.2, 4.4)], [Vector3(-8, 0, 5), 1.35, Vector3(6.5, 2.1, 4.0)], [Vector3(7, 0, 4), 1.7, Vector3(5.5, 2.0, 3.6)]]
-	for s in spots:
+	for s in spots:   # one mesh per house: each can dissolve on its own when it hides the troop
 		var off: Vector3 = (s[0] as Vector3).rotated(Vector3.UP, face)
-		_house(st, c + off, s[1] + face, s[2])
-	_mesh(st, true).material_override = _see_mat()
+		var hs := SurfaceTool.new()
+		hs.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_house(hs, c + off, s[1] + face, s[2])
+		var mi := _mesh(hs, true)
+		var m := ShaderMaterial.new()
+		m.shader = _see_mat().shader
+		m.set_shader_parameter("fade_all", 0.0)
+		mi.material_override = m
+		var size: Vector3 = s[2]
+		mi.set_meta("centre", c + off)
+		mi.set_meta("radius", maxf(size.x, size.z) * 0.6 + 1.0)
+		houses.append(mi)
+		_house_mats.append(m)
 	for s in [0, 1]:   # chimney smoke from two houses, like the reference
 		var off: Vector3 = (spots[s][0] as Vector3).rotated(Vector3.UP, face)
 		var sm := LookA.smoke_column()

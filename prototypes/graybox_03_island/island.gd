@@ -200,6 +200,7 @@ func _process(delta: float) -> void:
 	_help.visible = battle == null   # the battle HUD brings its own key line
 	_toast.position.y = 190 if battle != null else 70   # below the Gunst ring and the Odin prompt
 	world.see_through(cam._focus, 3.4 * (1.0 - smoothstep(0.15, 0.4, cam.zoom)))
+	world.update_house_fade(cam.camera.global_position, cam._focus, delta)
 	_status.text = "Gunst %d%s" % [roundi(run_gunst), ("\nBeute: " + ", ".join(loot)) if not loot.is_empty() else ""]
 	if battle != null:
 		_fight_mark.global_position = battle.fight_centre() + FIGHT_FRAME_SHIFT
@@ -382,6 +383,7 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 
 ## The goal: a carved board with what the run brought – ambushes, the big fight, loot, Gunst, time.
 func _show_end() -> void:
+	_toast_t = 0.0
 	var cl := CanvasLayer.new()
 	cl.layer = 4
 	add_child(cl)
