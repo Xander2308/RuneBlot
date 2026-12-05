@@ -106,3 +106,26 @@ func test_camera_rises_over_a_cliff_instead_of_looking_through_it() -> void:
 	assert_false(cam.view_blocked(cam.camera.global_position), "no terrain between the camera and the troop")
 	scene.queue_free()
 	await tree.process_frame
+
+func test_boulders_are_stones_not_blobs() -> void:
+	var w := IslandWorld.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	w._stone(st, Vector3(0, 0, 0), 1.0, Color(0.62, 0.6, 0.6), true)
+	var arr := st.commit_to_arrays()
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var lowest := INF
+	var mossy := 0
+	var flat_down := 0
+	for i in verts.size():
+		lowest = minf(lowest, verts[i].y)
+		if norms[i].y > 0.6 and cols[i].g > cols[i].r * 1.08:
+			mossy += 1
+		if norms[i].y < -0.95:
+			flat_down += 1
+	assert_true(mossy >= 3, "moss on the faces that look up (%d vertices)" % mossy)
+	assert_true(flat_down >= 3, "a flat base that sits on the ground (%d)" % flat_down)
+	assert_true(lowest > -0.6, "it rests on the ground, not sunk into it like a ball (%.2f)" % lowest)
+	w.free()

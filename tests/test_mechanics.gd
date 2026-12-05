@@ -239,3 +239,20 @@ func test_several_attackers_surround_one_foe_instead_of_queuing() -> void:
 			closest = minf(closest, absf(angle_difference(angs[i], angs[j])))
 	assert_true(closest > 0.75, "they spread round it (closest pair %.2f rad apart)" % closest)
 	b.queue_free()
+
+func test_health_bars_show_only_for_the_hurt_and_the_badly_wounded() -> void:
+	var b := _battle([["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, 0)]], [["grunt", Vector3(14, 0, 0)]])
+	await _frames(2)
+	var w: CombatUnit = _unit(b, "warrior")[0]
+	w.apply_root(99.0)
+	w.take_damage(w.max_hp * 0.2, null)
+	await _frames(2)
+	assert_true(w._hp_root.visible, "just hit: the bar shows")
+	b.clock += CombatUnit.BAR_LINGER + 0.5
+	await _frames(2)
+	assert_true(not w._hp_root.visible, "lightly hurt, a while ago: the bar fades away")
+	w.take_damage(w.max_hp * 0.5, null)
+	b.clock += CombatUnit.BAR_LINGER + 0.5
+	await _frames(2)
+	assert_true(w._hp_root.visible, "below half: the bar stays")
+	b.queue_free()

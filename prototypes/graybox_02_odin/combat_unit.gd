@@ -41,6 +41,8 @@ var _body_mesh: MeshInstance3D
 var _mat: StandardMaterial3D
 var _hp_front: MeshInstance3D
 var _hp_root: Node3D
+const BAR_LINGER := 2.5   ## s a health bar stays after a hit (always while below half)
+var _hurt_at := -99.0
 var _status: Label3D
 var _shape: CollisionShape3D
 var _ring: MeshInstance3D
@@ -265,6 +267,7 @@ func take_damage(amount: float, from: CombatUnit) -> void:
 		shield -= absorbed
 		amount -= absorbed
 	hp -= amount
+	_hurt_at = battle.clock
 	_flash()
 	var ranged := from != null and is_instance_valid(from) and from.attack_range > 3.0
 	var metal := shield_wall or kind in ["shield", "leader"] or amount <= 0.0   # a blocked blow rings on the shield
@@ -350,8 +353,8 @@ func _physics_process(delta: float) -> void:
 	_hp_front.position.x = -0.45 * (1.0 - _hp_front.scale.x)
 	_update_status()
 	_animate_tick(delta)
-	if model != null:
-		_hp_root.visible = alive and hp < max_hp - 0.5
+	if model != null or battle.mechanics:
+		_hp_root.visible = alive and hp < max_hp - 0.5 and (hp < max_hp * 0.5 or battle.clock - _hurt_at < BAR_LINGER)
 	if _hit_at >= 0.0 and battle.clock >= _hit_at:
 		_land_hit()
 	if not battle.started and form_to != Vector3.INF:

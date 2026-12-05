@@ -79,8 +79,10 @@ void fragment() {
 	float path = texture(path_mask, muv).r * up;
 	col = mix(col, path_col * (0.94 + 0.06 * fract(sin(dot(floor(wpos.xz * 1.3), vec2(12.9, 78.2))) * 43758.5)), path);
 	// the battle ground: trampled mud with puddles (the one place photo detail is allowed to lead)
-	float arena = texture(path_mask, muv).g * up;
 	float nz = texture(noise_tex, wpos.xz * 0.035).r;
+	// a ragged, trampled edge (tongues of mud into the grass, tufts of grass left in the mud), not a soft disc
+	float edge_n = texture(noise_tex, wpos.xz * 0.075 + 7.7).r * 0.7 + texture(noise_tex, wpos.xz * 0.3 + 1.3).r * 0.3;
+	float arena = smoothstep(0.3, 0.62, texture(path_mask, muv).g + (edge_n - 0.5) * 0.7) * up;
 	vec3 mud = mix(texture(mud_tex, wpos.xz / 3.4).rgb, texture(soil_tex, wpos.xz / 4.1 + 0.3).rgb, smoothstep(0.4, 0.7, nz) * 0.6);
 	mud = mix(vec3(lum(mud)), mud, 0.6) * vec3(0.92, 0.8, 0.7) * 0.62;   // dark, wet, less orange
 	float pn = texture(noise_tex, wpos.xz * 0.022 + 3.1).r;
@@ -994,6 +996,51 @@ func _blob(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, detail := 1) -> 
 		var shade := 1.0 + (m.y - c.y) / maxf(r.y, 0.01) * 0.12
 		_tri(st, a, b, d, _vary(Color(col.r * shade, col.g * shade, col.b * shade), 0.05), m - c)
 
+const C_MOSS := Color(0.4, 0.49, 0.22)
+## A boulder that reads as stone: a flat base that sits on the ground, one cleft face where it once
+## split, squat and turned at random, and moss on the faces that look up (land stones).
+## `base` is the ground point under its middle, `r` its rough radius.
+func _stone(st: SurfaceTool, base: Vector3, r: float, col: Color, moss: bool) -> void:
+	var ico := _ico(0)
+	var faces: Array = ico[1]
+	var sx := r * _rng.randf_range(0.95, 1.3)
+	var sy := r * _rng.randf_range(0.6, 0.95)
+	var sz := r * _rng.randf_range(0.85, 1.15)
+	var yaw := _rng.randf() * TAU
+	var cut := Vector3(1.0, _rng.randf_range(0.1, 0.6), 0.0)
+	cut = cut.rotated(Vector3.UP, _rng.randf() * TAU).normalized()
+	var cut_at := _rng.randf_range(0.45, 0.65)
+	const FLOOR := -0.38
+	var vv: Array[Vector3] = []
+	for v0 in ico[0]:
+		var v: Vector3 = v0 * (1.0 + _rng.randf_range(-0.15, 0.15))
+		var d := v.dot(cut)
+		if d > cut_at:
+			v -= cut * (d - cut_at)          # the cleft
+		v.y = maxf(v.y, FLOOR)               # the base
+		v = Vector3(v.x * sx, (v.y - FLOOR) * sy, v.z * sz).rotated(Vector3.UP, yaw)
+		vv.append(base + v - Vector3(0, 0.08 * r, 0))   # bedded in a little
+	var tone := _vary(col, 0.07)
+	tone = tone.lerp(Color(tone.r * 1.04, tone.g, tone.b * 0.94), _rng.randf())   # warmer or cooler stone
+	var top := sy * (1.0 - FLOOR)
+	for f in faces:
+		var a: Vector3 = vv[f[0]]
+		var b: Vector3 = vv[f[1]]
+		var d3: Vector3 = vv[f[2]]
+		var n := (b - a).cross(d3 - a)
+		if n.length() < 1e-6:
+			continue
+		var m := (a + b + d3) / 3.0
+		var out := m - (base + Vector3(0, top * 0.4, 0))
+		if n.dot(out) < 0.0:
+			n = -n
+		n = n.normalized()
+		var shade := 0.9 + 0.18 * clampf((m.y - base.y) / maxf(top, 0.01), 0.0, 1.0)
+		var c := Color(tone.r * shade, tone.g * shade, tone.b * shade)
+		if moss and n.y > 0.55:
+			c = c.lerp(_vary(C_MOSS, 0.08), clampf((n.y - 0.55) / 0.4, 0.0, 1.0) * _rng.randf_range(0.55, 0.9))
+		_tri(st, a, b, d3, _vary(c, 0.03), out)
+
 var _ico_cache := {}
 
 func _ico(detail: int) -> Array:
@@ -1163,7 +1210,7 @@ func _rocks() -> void:
 		if layout.height(p.x, p.y) > -2.0:
 			continue
 		var r := _rng.randf_range(1.0, 2.6)
-		_blob(st, Vector3(p.x, r * 0.15, p.y), Vector3(r, r * 0.8, r), _vary(C_BOULDER, 0.08), 0)
+		_stone(st, Vector3(p.x, -0.2, p.y), r, C_BOULDER.darkened(0.08), false)
 	_mesh(st, true).material_override = _see_mat()
 	for sp in [[Vector3(-70, 0, 22), 9.0, 0.7], [Vector3(58, 0, 48), 7.0, 2.3]]:
 		var n: Node3D = (load("res://assets/models/island/cliff_tile.glb") as PackedScene).instantiate()
@@ -1178,7 +1225,9 @@ func _heap(st: SurfaceTool, at: Vector3, s: float) -> void:
 		var a := _rng.randf() * TAU
 		var r := _rng.randf_range(0.7, 1.6) * s * (1.4 if i == 0 else 1.0)
 		var off := Vector3(cos(a), 0, sin(a)) * (0.0 if i == 0 else _rng.randf_range(1.0, 2.2) * s)
-		_blob(st, at + off + Vector3(0, r * 0.3, 0), Vector3(r, r * 0.85, r * 1.1), _vary(C_BOULDER, 0.08), 0)
+		var g := at + off
+		g.y = minf(layout.height(g.x, g.z), at.y + 0.6)
+		_stone(st, g, r, C_BOULDER, true)
 		_block_round(at + off, r * 0.75)
 
 # ================================================================ props, fires, camp, markers
@@ -1249,7 +1298,7 @@ func _battle_camp() -> void:
 		_beam(st, Vector3(q.x, y + 0.55, q.y) - d * 0.9, Vector3(q.x, y + 0.55, q.y) + d * 0.9, 0.34, 0.34, _vary(C_WOOD, 0.1))
 	for q in [Vector2(-12, -12), Vector2(-9, -16), Vector2(12, -12), Vector2(-14, 2), Vector2(-15, 9), Vector2(6, 18), Vector2(14, 13), Vector2(-11, 15)]:
 		var r := _rng.randf_range(1.8, 2.8)
-		_blob(st, Vector3(q.x, layout.level_at(q.x, q.y) + r * 0.3, q.y), Vector3(r, r * 0.85, r), _vary(C_ROCK, 0.08), 0)
+		_stone(st, Vector3(q.x, layout.level_at(q.x, q.y), q.y), r, C_ROCK, true)
 		_block_round(Vector3(q.x, 0, q.y), r * 0.8)
 	_mesh(st, true).material_override = _see_mat()
 
