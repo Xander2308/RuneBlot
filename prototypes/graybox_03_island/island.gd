@@ -103,6 +103,7 @@ func _ready() -> void:
 	cam.layout = layout
 	add_child(cam)
 	_hud()
+	toast("Führe den Trupp ins Dorf im Osten\nOdins Raben zeigen Abstecher mit Beute", 6.0)
 
 func _hud() -> void:
 	var cl := CanvasLayer.new()
@@ -113,7 +114,7 @@ func _hud() -> void:
 	cl.add_child(title)
 	var help := _label(UiArt.body_font(), 15, Color(0.85, 0.8, 0.7, 0.5))
 	_help = help
-	help.text = "WASD laufen · Mausrad / +− Zoom · 1/2/3 Formation · R Sammeln · Esc Menü"
+	help.text = "WASD laufen · Mausrad / +− Zoom · 1/2/3 Formation · R Sammeln · M Hinterhalte zeigen (Test) · Esc Menü"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.position = Vector2(20, -32)
@@ -145,9 +146,9 @@ func _label(font: Font, size: int, col: Color) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
-func toast(text: String) -> void:
+func toast(text: String, sec := 3.5) -> void:
 	_toast.text = text
-	_toast_t = 3.5
+	_toast_t = sec
 
 ## Wave 1 stands in the arena from the start: rows facing the path down from the forest.
 func _place_arena_waiting() -> void:

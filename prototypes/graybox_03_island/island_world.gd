@@ -31,7 +31,7 @@ render_mode cull_disabled, diffuse_burley;
 varying vec3 wpos;
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	VERTEX.y += sin(w.x * 0.21 + TIME * 0.6) * 0.07 + cos(w.z * 0.18 + w.x * 0.07 + TIME * 0.5) * 0.06;
+	VERTEX.y += sin(w.x * 0.21 + TIME * 0.6) * 0.16 + cos(w.z * 0.18 + w.x * 0.07 + TIME * 0.5) * 0.13 + sin((w.x + w.z) * 0.6 + TIME * 1.3) * 0.04;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
@@ -39,8 +39,8 @@ void fragment() {
 	if (n.y < 0.0) { n = -n; }
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ALBEDO = pow(COLOR.rgb, vec3(2.2));   // vertex colours are sRGB
-	ROUGHNESS = 0.6;
-	SPECULAR = 0.25;
+	ROUGHNESS = 0.38;   // the facets catch the low sun as they rock
+	SPECULAR = 0.5;
 }
 """
 
@@ -56,6 +56,7 @@ uniform sampler2D detail_rock : source_color, filter_linear_mipmap, repeat_enabl
 uniform sampler2D mud_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D soil_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
+uniform float cloud_shadow = 0.22;   // drifting cloud shadows over the island (softer at dusk)
 uniform float detail_near = 18.0;
 uniform float detail_far = 55.0;
 varying vec3 wpos;
@@ -95,6 +96,8 @@ void fragment() {
 	vec3 dr = texture(detail_rock, vec2(wpos.x + wpos.z, wpos.y) / 4.0).rgb;
 	float d = mix(lum(dr) / 0.35, lum(dg) / 0.3, up);
 	col *= mix(1.0, clamp(0.78 + 0.22 * d, 0.7, 1.2), near * 0.65);
+	float cloud = smoothstep(0.42, 0.68, texture(noise_tex, wpos.xz * 0.009 + vec2(TIME * 0.006, TIME * 0.0035)).r);
+	col *= 1.0 - cloud_shadow * cloud;
 	ALBEDO = col;
 	SPECULAR = mix(0.2, 0.3, puddle);   // no env reflection: only a small sun glint on the black water
 }
@@ -114,6 +117,7 @@ var _env: Environment
 var _sun: DirectionalLight3D
 var _fire_lights: Array[OmniLight3D] = []
 var _veg_mat: ShaderMaterial
+var _terrain_mat: ShaderMaterial
 var markers := {}   ## ambush name → [ring, label]
 
 ## Vegetation: vertex colours like the rest, dissolving (dither) right in front of the camera and in
@@ -258,6 +262,13 @@ func _apply_light() -> void:
 	_env.tonemap_exposure = lerpf(DAY["exp"], DUSK["exp"], t)
 	for l in _fire_lights:
 		l.light_energy = l.get_meta("base") * lerpf(DAY.fire, DUSK.fire, t)
+	if _terrain_mat:
+		_terrain_mat.set_shader_parameter("cloud_shadow", lerpf(0.22, 0.08, t))
+	if not LookA.is_web():   # desktop: haze that the fires light up once the fight begins
+		_env.volumetric_fog_enabled = t > 0.02
+		_env.volumetric_fog_density = 0.005 * t
+		_env.volumetric_fog_albedo = Color(0.62, 0.64, 0.78)   # cool haze: the fires glow orange against it
+		_env.volumetric_fog_emission = Color(0.05, 0.03, 0.04) * t
 
 func build(l: IslandLayout) -> void:
 	layout = l
@@ -379,6 +390,7 @@ func _terrain() -> void:
 	var sm := ShaderMaterial.new()
 	sm.shader = Shader.new()
 	sm.shader.code = TERRAIN_SHADER
+	_terrain_mat = sm
 	sm.set_shader_parameter("albedo_tex", src.albedo_texture if src else null)
 	sm.set_shader_parameter("path_mask", ImageTexture.create_from_image(_path_mask()))
 	sm.set_shader_parameter("mask_rect", Vector4(IslandLayout.X0, IslandLayout.Z0, IslandLayout.W, IslandLayout.H))
