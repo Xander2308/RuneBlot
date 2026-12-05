@@ -375,6 +375,17 @@ func formation_left() -> float:
 	var d := BattleTuning.start_delay if start_delay < 0.0 else start_delay
 	return maxf(0.0, d - _since_ready) if not started else 0.0
 
+const HITSTOP_SPEED := 0.15
+## A kill lands with weight: the fight freezes for a blink (never while Odin slows time).
+func _hit_stop() -> void:
+	if world_speed != 1.0 or (odin and odin.state != OdinMode.State.IDLE) or not is_inside_tree():
+		return
+	world_speed = HITSTOP_SPEED
+	impact.emit(0.12)
+	get_tree().create_timer(0.07, true, false, true).timeout.connect(func():
+		if is_instance_valid(self) and world_speed == HITSTOP_SPEED:
+			world_speed = 1.0)
+
 ## Runs f after `sec` of fight time (pauses with Odin's slow motion, dropped on restart).
 func later(sec: float, f: Callable) -> void:
 	_later.append([clock + sec, f])
@@ -515,6 +526,8 @@ func on_hit(attacker: CombatUnit, _victim: CombatUnit) -> void:
 func on_death(unit: CombatUnit, _killer: CombatUnit) -> void:
 	if unit.team == CombatUnit.Team.ENEMY:
 		gunst.add(BattleTuning.gunst_per_kill)
+		if mechanics:
+			_hit_stop()
 		if mechanics and not unit.dedicated:   # Odin's favour rises with every fallen foe: show it
 			_float_text(unit.vis_pos() + Vector3(0, 2.0, 0), "+%d" % roundi(BattleTuning.gunst_per_kill), Color(1.0, 0.82, 0.35, 0.9))
 		if unit.dedicated:
