@@ -411,57 +411,124 @@ func _beam(st: SurfaceTool, a: Vector3, b: Vector3, w: float, h: float, col: Col
 		var face := (p0 + p1 + p2 + p3) / 4.0
 		_quad(st, p0, p1, p2, p3, _vary(col, 0.06), face - cen)
 
-## A staircase that runs out over the cliff like in the reference: treads, two heavy stringers,
-## posts down to the ground below and a handrail.
+## Chunky comic staircases down the cliffs: solid block steps, two heavy stringers,
+## thick posts down to the ground and a handrail. Heights come from layout.run_height,
+## the same profile the figures walk on.
 func _stairs() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for r in IslandLayout.RAMPS:
-		var a: Vector3 = r[0]
-		var b: Vector3 = r[1]
-		var w: float = r[2]
-		_run(st, a, b, w, true)
+	for r in IslandLayout.RAMPS.size():
+		var q: Array = IslandLayout.RAMPS[r]
+		_stair(st, r, q[0], q[1], q[2])
 	_mesh(st, true)
 
-func _run(st: SurfaceTool, a: Vector3, b: Vector3, w: float, is_stairs: bool) -> void:
-	var len := Vector2(b.x - a.x, b.z - a.z).length()
-	var dir := Vector3(b.x - a.x, 0, b.z - a.z).normalized()
+func _stair(st: SurfaceTool, r: int, a: Vector3, b: Vector3, w: float) -> void:
+	var dir := Vector3(b.x - a.x, 0, b.z - a.z)
+	var len := dir.length()
+	dir /= len
 	var side := dir.cross(Vector3.UP).normalized()
-	var n := int(len / (0.55 if is_stairs else 0.42))
-	var low := minf(layout.walk_height(a.x, a.z), layout.walk_height(b.x, b.z))
-	var prev_h := -INF
-	for k in n + 1:
-		var t := float(k) / n
-		var p := Vector3(lerpf(a.x, b.x, t), 0, lerpf(a.z, b.z, t))
-		var hgt := layout.walk_height(p.x, p.z)
-		if is_stairs and absf(hgt - prev_h) < 0.05 and k > 0 and k < n:
-			continue   # flat part on the plateau needs no treads
-		prev_h = hgt
-		_beam(st, p + Vector3(0, hgt - 0.06, 0) - side * (w / 2.0 - 0.1), p + Vector3(0, hgt - 0.06, 0) + side * (w / 2.0 - 0.1), 0.48 if is_stairs else 0.38, 0.14, _vary(C_WOOD, 0.1))
-	for s in [-1.0, 1.0]:
+	var at := func(t: float) -> Vector3: return Vector3(lerpf(a.x, b.x, t), layout.run_height(r, t), lerpf(a.z, b.z, t))
+	# the sloped part only: the flat end lies on the plateau
+	var t0 := 0.0
+	var t1 := 1.0
+	var h0 := layout.run_height(r, 0.0)
+	var h1 := layout.run_height(r, 1.0)
+	for k in 201:
+		if absf(layout.run_height(r, k / 200.0) - h0) > 0.02:
+			t0 = maxf(0.0, (k - 1) / 200.0)
+			break
+	for k in 201:
+		if absf(layout.run_height(r, 1.0 - k / 200.0) - h1) > 0.02:
+			t1 = minf(1.0, 1.0 - (k - 1) / 200.0)
+			break
+	var rise := absf(h1 - h0)
+	var n := maxi(3, int(ceil(rise / 0.42)))
+	var wood := _vary(C_WOOD, 0.06)
+	# block steps: each one solid down to the step below, so no gaps show the cliff through
+	for i in n:
+		var ta := lerpf(t0, t1, float(i) / n)
+		var tb := lerpf(t0, t1, float(i + 1) / n)
+		var top := lerpf(h0, h1, (i + 0.5) / n) + 0.12
+		var ca: Vector3 = at.call(ta)
+		var cb: Vector3 = at.call(tb)
+		var y := top - (rise / n + 0.18) / 2.0
+		var pa := Vector3(ca.x, y, ca.z) - dir * 0.04
+		var pb := Vector3(cb.x, y, cb.z) + dir * 0.04
+		_beam(st, pa, pb, w - 0.5, rise / n + 0.18, _vary(C_WOOD, 0.1))
+		_beam(st, Vector3(ca.x, top, ca.z) + dir * 0.03, Vector3(cb.x, top, cb.z) - dir * 0.2, w - 0.38, 0.1, wood.lightened(0.08))   # tread nose
+	var s0: Vector3 = at.call(t0)
+	var s1: Vector3 = at.call(t1)
+	for sgn in [-1.0, 1.0]:
+		var off: Vector3 = side * (w / 2.0 - 0.18) * sgn
+		_beam(st, s0 + off + Vector3(0, -0.15, 0) - dir * 0.3, s1 + off + Vector3(0, -0.15, 0) + dir * 0.3, 0.34, 0.75, C_WOOD_DK)   # stringer
+		var m := maxi(2, int(Vector2(s1.x - s0.x, s1.z - s0.z).length() / 2.6))
 		var prev := Vector3.ZERO
-		var m := maxi(2, int(len / 2.4))
 		for k in m + 1:
-			var t := float(k) / m
-			var p: Vector3 = Vector3(lerpf(a.x, b.x, t), 0, lerpf(a.z, b.z, t)) + side * (w / 2.0) * s
-			var hgt := layout.walk_height(p.x - side.x * s * 0.5, p.z - side.z * s * 0.5)
-			var top := Vector3(p.x, hgt + 1.0, p.z)
-			var foot := minf(layout.height(p.x, p.z), hgt) - 0.3
-			if not is_stairs:
-				foot = maxf(-2.5, minf(layout.height(p.x, p.z), hgt) - 0.3)
-			if foot < low - 0.5 or k == 0 or k == m or is_stairs:
-				_beam(st, Vector3(p.x, foot, p.z), top, 0.26, 0.26, C_WOOD_DK)
+			var t := lerpf(t0, t1, float(k) / m)
+			var c: Vector3 = at.call(t)
+			var p: Vector3 = c + off
+			var top := Vector3(p.x, c.y + 1.15, p.z)
+			var ground := minf(layout.height(p.x + side.x * sgn * 0.6, p.z + side.z * sgn * 0.6), c.y) - 0.3
+			_beam(st, Vector3(p.x, ground, p.z), top + Vector3(0, 0.1, 0), 0.3, 0.3, C_WOOD_DK)
 			if k > 0:
-				_beam(st, prev, top, 0.16, 0.16, C_WOOD)
-				_beam(st, prev - Vector3(0, 1.05, 0), top - Vector3(0, 1.05, 0), 0.3, 0.42, C_WOOD_DK)   # stringer
+				_beam(st, prev, top, 0.2, 0.2, C_WOOD)   # handrail
 			prev = top
 
+## Bridges and the pier: plank deck on two heavy beams, piles down to the ground or sea floor,
+## X-bracing under the gate bridge, posts and rails (the pier only gets mooring posts).
 func _bridges() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for br in IslandLayout.BRIDGES:
-		_run(st, br[0], br[1], br[2], false)
+	for i in IslandLayout.BRIDGES.size():
+		var q: Array = IslandLayout.BRIDGES[i]
+		_bridge(st, IslandLayout.RAMPS.size() + i, q[0], q[1], q[2], q.size() <= 3)
 	_mesh(st, true)
+
+func _bridge(st: SurfaceTool, r: int, a: Vector3, b: Vector3, w: float, railed: bool) -> void:
+	var dir := Vector3(b.x - a.x, 0, b.z - a.z)
+	var len := dir.length()
+	dir /= len
+	var side := dir.cross(Vector3.UP).normalized()
+	var at := func(t: float) -> Vector3: return Vector3(lerpf(a.x, b.x, t), layout.run_height(r, t) + 0.2, lerpf(a.z, b.z, t))
+	var n := int(len / 0.42)
+	for k in n + 1:   # planks, slightly uneven like hand-cut boards
+		var c: Vector3 = at.call(float(k) / n)
+		var j := _rng.randf_range(-0.12, 0.12)
+		_beam(st, c + Vector3(0, -0.07, 0) - side * (w / 2.0 + j), c + Vector3(0, -0.07, 0) + side * (w / 2.0 - j), 0.38, 0.14, _vary(C_WOOD, 0.12))
+	var seg := maxi(4, int(len / 1.5))
+	for sgn in [-1.0, 1.0]:   # the two main beams follow the arch in short pieces
+		var off: Vector3 = side * (w / 2.0 - 0.25) * sgn
+		for k in seg:
+			var p0: Vector3 = at.call(float(k) / seg) + off
+			var p1: Vector3 = at.call(float(k + 1) / seg) + off
+			_beam(st, p0 - Vector3(0, 0.36, 0), p1 - Vector3(0, 0.36, 0), 0.32, 0.46, C_WOOD_DK)
+	var m := maxi(2, int(len / 3.0))
+	var prev := {}
+	for k in m + 1:
+		var t := float(k) / m
+		var c: Vector3 = at.call(t)
+		var feet := []
+		for sgn in [-1.0, 1.0]:
+			var p: Vector3 = c + side * (w / 2.0 - 0.25) * sgn
+			var ground := maxf(-2.6, layout.height(p.x, p.z) - 0.3)
+			var deep := ground < c.y - 1.2
+			if deep or k == 0 or k == m:
+				_beam(st, Vector3(p.x, ground, p.z), Vector3(p.x, c.y - 0.3, p.z), 0.36, 0.36, C_WOOD_DK)
+			feet.append(Vector3(p.x, ground, p.z) if deep else Vector3.INF)
+			var top := Vector3(p.x, c.y + (1.05 if railed else 0.55), p.z)
+			if railed or k % 2 == 0:
+				_beam(st, Vector3(p.x, c.y - 0.2, p.z), top + Vector3(0, 0.08, 0), 0.24, 0.24, C_WOOD_DK)
+			if railed and prev.has(sgn):
+				_beam(st, prev[sgn], top, 0.18, 0.18, C_WOOD)
+			prev[sgn] = top
+		if railed and feet[0] != Vector3.INF and feet[1] != Vector3.INF:   # X-brace between the two piles
+			var l: Vector3 = feet[0]
+			var rr: Vector3 = feet[1]
+			var hi := c.y - 0.45
+			var lo := maxf(l.y, rr.y) + 0.3
+			if hi - lo > 1.0:
+				_beam(st, Vector3(l.x, lo, l.z), Vector3(rr.x, hi, rr.z), 0.16, 0.2, C_WOOD)
+				_beam(st, Vector3(rr.x, lo, rr.z), Vector3(l.x, hi, l.z), 0.16, 0.2, C_WOOD)
 
 
 

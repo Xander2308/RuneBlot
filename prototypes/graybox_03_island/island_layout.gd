@@ -61,6 +61,9 @@ const AMBUSHES := [
 var _h := PackedFloat32Array()      # terrain height at grid vertices (from the Meshy mesh)
 var _walk_h := PackedFloat32Array() # where figures stand (bridges lift them)
 var _bridge := PackedByteArray()   # 1 bridge deck, 2 staircase (walkable however steep)
+var _runs: Array = []              # per ramp, then per bridge: [ha, hb, span, arch]
+
+const BRIDGE_ARCH := 0.7           # a bridge between two cliffs rises a little in the middle
 
 func _init() -> void:
 	_build()
@@ -126,12 +129,24 @@ func _run_height(t: float, ha: float, hb: float, span: Vector2) -> float:
 		return ha if t <= span.x else lerpf(ha, hb, clampf((t - span.x) / maxf(1.0 - span.x, 0.01), 0.0, 1.0))
 	return hb if t >= span.y else lerpf(ha, hb, clampf(t / maxf(span.y, 0.01), 0.0, 1.0))
 
+## Deck/stair height at t (0 = first point, 1 = second) of run r: RAMPS first, then BRIDGES.
+## The meshes are built from this, so what figures stand on and what is drawn are the same.
+func run_height(r: int, t: float) -> float:
+	var q: Array = _runs[r]
+	var span: Vector2 = q[2]
+	var arch: float = q[3]
+	if arch > 0.0:
+		return lerpf(q[0], q[1], t) + arch * sin(PI * clampf(t, 0.0, 1.0))
+	return _run_height(t, q[0], q[1], span)
+
 func _ramp(base: PackedFloat32Array, a: Vector3, b: Vector3, w: float) -> void:
 	var a2 := Vector2(a.x, a.z)
 	var b2 := Vector2(b.x, b.z)
 	var ha := _end_height(base, a, b)
 	var hb := _end_height(base, b, a)
 	var span := _edge_t(base, a, b, ha, hb)
+	_runs.append([ha, hb, span, 0.0])
+	var r := _runs.size() - 1
 	var d := b2 - a2
 	var len := d.length()
 	var dir := d / len
@@ -140,7 +155,7 @@ func _ramp(base: PackedFloat32Array, a: Vector3, b: Vector3, w: float) -> void:
 			var p := Vector2(X0 + i, Z0 + j)
 			var t := (p - a2).dot(dir) / len
 			if t >= -0.1 and t <= 1.1 and absf((p - a2).cross(dir)) <= w / 2.0 + 0.5:
-				_h[_idx(i, j)] = _run_height(clampf(t, 0.0, 1.0), ha, hb, span)
+				_h[_idx(i, j)] = run_height(r, clampf(t, 0.0, 1.0))
 				if absf((p - a2).cross(dir)) <= w / 2.0 and t >= 0.0 and t <= 1.0:
 					_bridge[_idx(i, j)] = 2
 
@@ -149,7 +164,11 @@ func _bridge_deck(base: PackedFloat32Array, a: Vector3, b: Vector3, w: float, fi
 	var b2 := Vector2(b.x, b.z)
 	var ha := _end_height(base, a, b) if is_nan(fix_a) else fix_a
 	var hb := _end_height(base, b, a) if is_nan(fix_b) else fix_b
-	var span := _edge_t(base, a, b, ha, hb)
+	var arch := BRIDGE_ARCH if is_nan(fix_a) and is_nan(fix_b) else 0.0
+	# a bridge between two cliffs spans straight across; a pier runs flat out, then down to the sea
+	var span := _edge_t(base, a, b, ha, hb) if arch == 0.0 else Vector2(0, 1)
+	_runs.append([ha, hb, span, arch])
+	var r := _runs.size() - 1
 	var d := b2 - a2
 	var len := d.length()
 	var dir := d / len
@@ -159,7 +178,7 @@ func _bridge_deck(base: PackedFloat32Array, a: Vector3, b: Vector3, w: float, fi
 			var t := (p - a2).dot(dir) / len
 			if t >= -0.05 and t <= 1.05 and absf((p - a2).cross(dir)) <= w / 2.0:
 				var k := _idx(i, j)
-				_walk_h[k] = _run_height(clampf(t, 0.0, 1.0), ha, hb, span) + 0.2
+				_walk_h[k] = run_height(r, clampf(t, 0.0, 1.0)) + 0.2
 				_bridge[k] = 1
 
 static func _dist_polyline(p: Vector2, pts: Array) -> float:

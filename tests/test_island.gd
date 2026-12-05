@@ -24,6 +24,25 @@ func test_bridges_and_pier_are_walkable() -> void:
 		assert_true(L.walkable(mid.x, mid.z), "deck walkable at %s" % mid)
 		assert_true(L.walk_height(mid.x, mid.z) > 0.5, "units walk above the water")
 
+func test_gate_bridge_arches_instead_of_sagging() -> void:
+	var L := IslandLayout.new()
+	var a := L.run_height(IslandLayout.RAMPS.size(), 0.0)
+	var b := L.run_height(IslandLayout.RAMPS.size(), 1.0)
+	var mid := L.run_height(IslandLayout.RAMPS.size(), 0.5)
+	assert_true(mid > (a + b) / 2.0 + 0.3, "gate bridge bows up over its straight line (%.2f vs ends %.2f / %.2f)" % [mid, a, b])
+	var c: Vector3 = (IslandLayout.BRIDGES[0][0] + IslandLayout.BRIDGES[0][1]) / 2.0
+	assert_true(absf(L.walk_height(c.x, c.z) - (mid + 0.2)) < 0.15, "figures stand on the same deck the mesh shows")
+
+func test_stair_steps_only_go_one_way() -> void:
+	var L := IslandLayout.new()
+	for r in IslandLayout.RAMPS.size():
+		var prev := L.run_height(r, 0.0)
+		var down := L.run_height(r, 1.0) < prev
+		for k in range(1, 21):
+			var h := L.run_height(r, k / 20.0)
+			assert_true((h <= prev + 0.001) if down else (h >= prev - 0.001), "ramp %d is monotonic" % r)
+			prev = h
+
 func test_heights_follow_the_terraces() -> void:
 	var L := IslandLayout.new()
 	assert_true(L.height(IslandLayout.SPAWN.x, IslandLayout.SPAWN.z) > 3.5, "left village is up high")
