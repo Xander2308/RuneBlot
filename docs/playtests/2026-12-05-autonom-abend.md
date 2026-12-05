@@ -103,7 +103,7 @@ Bilder einzelner Momente machen die `tools/shot_*.gd`.
 ## Offen / bekannte Lücken
 
 - **Ton nicht gehört:** Pegel und Klangfarbe sind nur am Spektrum geprüft. Alex' Ohr muss entscheiden. Echte Aufnahmen kommen später.
-- Der Bot fand einmal die Völva oben an der Westtreppe (−40,7 / 11,1) hängend. Der Navigationspfad existiert. Sie klemmt wohl am Rand der Treppe an der Klippe. Nach 9 s holt die Sicherung sie nach. Ursache noch offen.
+- Der Bot fand einmal die Völva oben an der Westtreppe (−40,7 / 11,1) hängend. Der Navigationspfad existiert. Sie klemmt wohl am Rand der Treppe an der Klippe. Ursache: Außer Sicht des Anführers bleibt ein Begleiter stehen, und das Sammeln griff erst nach 3 s. **Behoben:** Es greift jetzt nach 1 s, sie läuft die Treppe hinunter. Test vorhanden.
 - Am Tor (Berserker) schwanken die Verluste stark: Je nach Lauf überleben 3 bis 7 von 8, weil das Umstellen mehr Leute in seinen Rundumschlag bringt.
 - Die Odin-Nutzung des Bots ist grob. Die Schwierigkeit sollte ein Mensch gegenprüfen.
 - Im Browser wirken die Figuren bei Abendlicht etwas dunkel.
