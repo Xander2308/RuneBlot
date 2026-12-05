@@ -398,7 +398,6 @@ func _spear_flight(from: Vector3, target: CombatUnit) -> void:
 		if p.distance_to(ahead) > 0.001:
 			spear.look_at(ahead, Vector3.UP), 0.0, 1.0, 0.9)
 	tw.tween_callback(spear.queue_free)
-	_float_text(target.vis_pos() + Vector3(0, 2.6, 0), "Odin geweiht", Color(1.0, 0.82, 0.35))
 
 func _float_text(at: Vector3, text: String, col: Color) -> void:
 	if not with_ui:
@@ -406,13 +405,13 @@ func _float_text(at: Vector3, text: String, col: Color) -> void:
 	var l := Label3D.new()
 	l.text = text
 	l.font = UiArt.title_font()
-	l.font_size = 56
+	l.font_size = 44
 	l.modulate = col
-	l.outline_size = 14
+	l.outline_size = 12
 	l.outline_modulate = Color(0, 0, 0, 0.7)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
-	l.pixel_size = 0.008
+	l.pixel_size = 0.0055
 	add_child(l)
 	l.global_position = at
 	var tw := create_tween()

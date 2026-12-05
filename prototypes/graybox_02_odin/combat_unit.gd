@@ -143,8 +143,10 @@ func _build_visuals() -> void:
 	_status = Label3D.new()
 	_status.position.y = height + 0.7
 	_status.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_status.font_size = 64
-	_status.outline_size = 16
+	_status.font_size = 40
+	_status.outline_size = 12
+	if battle and battle.with_ui:
+		_status.font = UiArt.body_font()
 	_status.modulate = Color(1, 0.9, 0.6)
 	_status.no_depth_test = true
 	_visual.add_child(_status)
@@ -367,8 +369,14 @@ func _status_text() -> String:
 		return "Odin geweiht"
 	return ""
 
+const STATUS_COLOR := {"Schildwall": Color(1.0, 0.82, 0.4), "Odin geweiht": Color(1.0, 0.85, 0.35), "Raserei!": Color(1.0, 0.3, 0.2),
+	"erschöpft": Color(0.65, 0.75, 0.9), "betäubt": Color(0.75, 0.85, 1.0), "gefesselt": Color(0.5, 0.9, 0.4), "geschützt": Color(1.0, 0.95, 0.7)}
+
 func _update_status() -> void:
-	_status.text = _status_text()
+	var t := _status_text()
+	if t != _status.text:
+		_status.text = t
+		_status.modulate = STATUS_COLOR.get(t, Color(1, 0.9, 0.6))
 
 func _think() -> void:
 	if battle.clock < _next_think and target != null and target.alive:

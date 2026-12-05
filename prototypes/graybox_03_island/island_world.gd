@@ -146,6 +146,14 @@ void fragment() {
 }
 """
 
+## One material for everything tall the camera may look through: trees, houses, palisade, rocks, camp.
+func _see_mat() -> ShaderMaterial:
+	if _veg_mat == null:
+		_veg_mat = ShaderMaterial.new()
+		_veg_mat.shader = Shader.new()
+		_veg_mat.shader.code = VEG_SHADER
+	return _veg_mat
+
 ## Opens the see-through tube toward a point (radius 0 closes it).
 func see_through(point: Vector3, radius: float) -> void:
 	if _veg_mat:
@@ -698,7 +706,7 @@ func _gate() -> void:
 		_beam(frame, q - Vector3(0, 0.5, 0), q + Vector3(0, 4.1, 0), 0.62, 0.62, C_WOOD_DK)
 	var top := maxf(ya, yb) + 3.7
 	_beam(frame, Vector3(a.x, top, a.z - 0.6), Vector3(b.x, top, b.z + 0.6), 0.5, 0.55, C_WOOD_DK)
-	_mesh(frame, true)
+	_mesh(frame, true).material_override = _see_mat()
 	for k in 2:
 		var hinge: Vector3 = [a, b][k]
 		var pivot := Node3D.new()
@@ -762,7 +770,7 @@ func _palisade() -> void:
 				_tri(st, Vector3(p.x - 0.21, y + h, p.y), Vector3(p.x + 0.21, y + h, p.y), Vector3(p.x, y + h + 0.5, p.y), C_WOOD_DK, Vector3(0, 0.3, 1))
 				_tri(st, Vector3(p.x, y + h, p.y - 0.21), Vector3(p.x, y + h, p.y + 0.21), Vector3(p.x, y + h + 0.5, p.y), C_WOOD_DK, Vector3(1, 0.3, 0))
 				_block_round(Vector3(p.x, 0, p.y), 0.3)
-	_mesh(st, true)
+	_mesh(st, true).material_override = _see_mat()
 	for bp in [Vector3(-8, 0, -10), Vector3(8, 0, -10), Vector3(11, 0, 1), Vector3(-12, 0, 12)]:
 		add_child(LookA.banner(Vector3(bp.x, layout.level_at(bp.x, bp.z), bp.z)))
 
@@ -824,7 +832,7 @@ func _village(c: Vector3, face: float) -> void:
 	for s in spots:
 		var off: Vector3 = (s[0] as Vector3).rotated(Vector3.UP, face)
 		_house(st, c + off, s[1] + face, s[2])
-	_mesh(st, true)
+	_mesh(st, true).material_override = _see_mat()
 	for s in [0, 1]:   # chimney smoke from two houses, like the reference
 		var off: Vector3 = (spots[s][0] as Vector3).rotated(Vector3.UP, face)
 		var sm := LookA.smoke_column()
@@ -1021,10 +1029,7 @@ func _vegetation() -> void:
 		placed += 1
 	_rims(st)
 	var veg := _mesh(st, true)
-	_veg_mat = ShaderMaterial.new()
-	_veg_mat.shader = Shader.new()
-	_veg_mat.shader.code = VEG_SHADER
-	veg.material_override = _veg_mat
+	veg.material_override = _see_mat()
 	_rocks()
 
 ## Spiky leaf plant (agave/fern), green or rust-red like the reference's accents.
@@ -1108,7 +1113,7 @@ func _rocks() -> void:
 			continue
 		var r := _rng.randf_range(1.0, 2.6)
 		_blob(st, Vector3(p.x, r * 0.15, p.y), Vector3(r, r * 0.8, r), _vary(C_BOULDER, 0.08), 0)
-	_mesh(st, true)
+	_mesh(st, true).material_override = _see_mat()
 	for sp in [[Vector3(-70, 0, 22), 9.0, 0.7], [Vector3(58, 0, 48), 7.0, 2.3]]:
 		var n: Node3D = (load("res://assets/models/island/cliff_tile.glb") as PackedScene).instantiate()
 		n.scale = Vector3.ONE * sp[1]
@@ -1195,7 +1200,7 @@ func _battle_camp() -> void:
 		var r := _rng.randf_range(1.8, 2.8)
 		_blob(st, Vector3(q.x, layout.level_at(q.x, q.y) + r * 0.3, q.y), Vector3(r, r * 0.85, r), _vary(C_ROCK, 0.08), 0)
 		_block_round(Vector3(q.x, 0, q.y), r * 0.8)
-	_mesh(st, true)
+	_mesh(st, true).material_override = _see_mat()
 
 ## Cows, sheep and horses grazing in the pastures (Meshy models, own textures).
 func _animals() -> void:
