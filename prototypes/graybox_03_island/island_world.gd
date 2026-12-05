@@ -58,6 +58,7 @@ uniform sampler2D detail_rock : source_color, filter_linear_mipmap, repeat_enabl
 uniform sampler2D mud_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D soil_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
+uniform vec3 puddle_col = vec3(0.012, 0.011, 0.01);   // the browser has no reflections: lifted there, or puddles read as holes
 uniform float cloud_shadow = 0.22;   // drifting cloud shadows over the island (softer at dusk)
 uniform float detail_near = 18.0;
 uniform float detail_far = 55.0;
@@ -92,7 +93,7 @@ void fragment() {
 	float wet = smoothstep(0.6, 0.67, pn) * smoothstep(0.5, 0.9, arena);   // darker soaked rim around each puddle
 	col = mix(col, mud, arena);
 	col *= 1.0 - 0.35 * wet;
-	col = mix(col, vec3(0.012, 0.011, 0.01), puddle * 0.92);   // linear: the mud itself is already ~0.05
+	col = mix(col, puddle_col, puddle * 0.92);   // linear: the mud itself is already ~0.05
 	ROUGHNESS = mix(mix(0.92, 0.7, arena), 0.15, puddle);
 	// Poly Haven only as close-range detail: a gentle breakup that fades out with distance
 	float near = 1.0 - smoothstep(detail_near, detail_far, length(wpos - CAMERA_POSITION_WORLD));
@@ -294,6 +295,8 @@ func _apply_light() -> void:
 		l.light_energy = l.get_meta("base") * lerpf(DAY.fire, DUSK.fire, t)
 	if _terrain_mat:
 		_terrain_mat.set_shader_parameter("cloud_shadow", lerpf(0.22, 0.08, t))
+		if LookA.is_web():   # sky-tinted water instead of black
+			_terrain_mat.set_shader_parameter("puddle_col", Vector3(0.05, 0.055, 0.065).lerp(Vector3(0.07, 0.05, 0.045), t))
 	if not LookA.is_web():   # desktop: haze that the fires light up once the fight begins
 		_env.volumetric_fog_enabled = t > 0.02
 		_env.volumetric_fog_density = 0.005 * t
