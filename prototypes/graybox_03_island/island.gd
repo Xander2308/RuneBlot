@@ -10,6 +10,10 @@ const AFTER_FIGHT := 2.5   ## s the victory / defeat banner stays before the isl
 const LOOT_GUNST := 5.0    ## a loot bundle also holds a little Gunst
 const PICKUP := 1.6        ## m
 const FIGHT_ZOOM := 0.0    ## the battle close-up (the benchmark framing)
+const SPREAD := 1.7        ## the walking formation opens up to fighting distance
+const GAP := 1.6           ## m between two fighters when a fight begins
+const ENEMY_GAP := 2.2
+const PERSONAL_SPACE := 1.6   ## m fighters try to keep from their own side during the melee
 const BIG_ZOOM := 0.12     ## a little wider: the whole arena fight
 const BIG_LOOT := 2        ## bag pieces from the big fight
 const BIG_GUNST := 15.0
@@ -169,7 +173,7 @@ func _start_big_fight() -> void:
 	var s0 := formation_spots(bf + to * 4.0, to, (w0.enemies as Array).size() + (1 if w0.berserker else 0), bf)
 	var g: Vector3 = (IslandLayout.GATE[0] + IslandLayout.GATE[1]) / 2.0
 	var into := Vector3(bf.x - g.x, 0, bf.z - g.z).normalized()
-	var s1 := formation_spots(g + into * 3.0, into, (w1.enemies as Array).size() + (1 if w1.berserker else 0), bf)
+	var s1 := formation_spots(g + into * 2.6, into, (w1.enemies as Array).size() + (1 if w1.berserker else 0), bf)
 	var spec0: Array = []
 	for i in (w0.enemies as Array).size():
 		spec0.append([w0.enemies[i], s0[i]])
@@ -193,10 +197,10 @@ func formation_spots(centre: Vector3, facing: Vector3, count: int, from: Vector3
 	while out.size() < count and row < 8:
 		var per := mini(4, count - out.size())
 		for i in per:
-			var p := centre + side * ((i - (per - 1) / 2.0) * 1.7) + facing * (row * 1.6) + Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
+			var p := centre + side * ((i - (per - 1) / 2.0) * 2.5) + facing * (row * 2.3) + Vector3(_rng.randf_range(-0.3, 0.3), 0, _rng.randf_range(-0.3, 0.3))
 			var tries := 0
-			while not stands_with(from, p, true) and tries < 30:
-				p = centre + Vector3(_rng.randf_range(-4, 4), 0, _rng.randf_range(-4, 4))
+			while (not stands_with(from, p, true) or not _free_e(p, out)) and tries < 40:
+				p = centre + Vector3(_rng.randf_range(-3.2, 3.2), 0, _rng.randf_range(-3.2, 3.2))
 				tries += 1
 			out.append(p)
 		row += 1
@@ -207,9 +211,10 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	var lead := Vector3(lp.x, 0, lp.z)
 	var troop_spec: Array = [["leader", TroopMember.Role.LEADER, lead]]
 	var placed: Array[Vector3] = [lead]
-	for m in troop.members():   # a straggler (on the stairs, below the cliff) joins at the leader's side
+	for m in troop.members():   # the troop spreads out into fighting distance around the leader
 		var p := Vector3(m.global_position.x, 0, m.global_position.z)
-		if p.distance_to(lead) > 6.0 or not stands_with(lead, p):
+		p = lead + (p - lead) * SPREAD
+		if p.distance_to(lead) > 7.0 or not stands_with(lead, p) or not _free(p, placed):
 			p = _spot_near(lead, placed)
 		placed.append(p)
 		troop_spec.append([KIND_FOR[m.role], m.role, p])
@@ -222,6 +227,7 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	battle.enemy_spec = enemy_spec
 	battle.berserker_at = berserker_at
 	battle.waves = waves
+	battle.personal_space = PERSONAL_SPACE
 	battle.gunst_start = run_gunst
 	battle.ground = layout.walk_height
 	add_child(battle)
@@ -266,7 +272,7 @@ func ambush_spots(at: Vector3, count: int) -> Array[Vector3]:
 			continue
 		var crowded := false
 		for q in out:
-			crowded = crowded or q.distance_to(p) < 1.2
+			crowded = crowded or q.distance_to(p) < ENEMY_GAP
 		if not crowded:
 			out.append(p)
 	while out.size() < count:   # tight spot: fall back to a ring right next to the troop
@@ -274,7 +280,8 @@ func ambush_spots(at: Vector3, count: int) -> Array[Vector3]:
 		out.append(at + Vector3(cos(ang), 0, sin(ang)) * 3.0)
 	if count > 0:   # berserker / leader of the pack in the middle of the arc
 		var mid := at + Vector3(cos(centre), 0, sin(centre)) * 9.5
-		if ok.call(mid):
+		var rest := out.slice(0, count - 1)
+		if ok.call(mid) and _free_e(mid, rest):
 			out[count - 1] = mid
 	return out
 
@@ -298,15 +305,24 @@ func stands_with(at: Vector3, p: Vector3, off_stairs := false) -> bool:
 		prev = h
 	return true
 
+func _free_e(p: Vector3, taken: Array[Vector3]) -> bool:
+	for q in taken:
+		if q.distance_to(p) < ENEMY_GAP:
+			return false
+	return true
+
+func _free(p: Vector3, taken: Array[Vector3]) -> bool:
+	for q in taken:
+		if q.distance_to(p) < GAP:
+			return false
+	return true
+
 func _spot_near(lead: Vector3, taken: Array[Vector3]) -> Vector3:
-	for ring: float in [1.6, 2.6, 3.6]:
-		for i in 12:
-			var ang := TAU * i / 12.0 + ring
+	for ring: float in [2.0, 3.6, 5.2, 6.8]:
+		for i in 14:
+			var ang := TAU * i / 14.0 + ring
 			var p := lead + Vector3(cos(ang), 0, sin(ang)) * ring
-			var free := true
-			for q in taken:
-				free = free and q.distance_to(p) > 1.0
-			if free and stands_with(lead, p):
+			if _free(p, taken) and stands_with(lead, p):
 				return p
 	return lead + Vector3(_rng.randf_range(-0.8, 0.8), 0, _rng.randf_range(-0.8, 0.8))
 

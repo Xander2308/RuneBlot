@@ -359,6 +359,12 @@ func _act(dt: float) -> void:
 		move = to.normalized()
 	elif ranged and dist < attack_range * 0.6:
 		move = -to.normalized()  # keep distance
+	var push := _personal_space()
+	if push != Vector2.ZERO:
+		if move != Vector2.ZERO:
+			move = (move + push).normalized()
+		elif push.length() > 0.35:
+			move = push.normalized() * 0.6   # standing too close to a comrade: side-step, keep fighting
 	if is_rooted():
 		move = Vector2.ZERO
 	if move != Vector2.ZERO and dt > 0.0:
@@ -377,6 +383,21 @@ func _act(dt: float) -> void:
 	if dist <= attack_range + radius and battle.clock >= _next_attack and _hit_at < 0.0:
 		_next_attack = battle.clock + cooldown
 		_attack(target)
+
+## Push away from own-side fighters closer than battle.personal_space (stronger the closer).
+func _personal_space() -> Vector2:
+	var ps := battle.personal_space
+	if ps <= 0.0:
+		return Vector2.ZERO
+	var push := Vector2.ZERO
+	for o in battle.living(team):
+		if o == self:
+			continue
+		var d := pos2() - o.pos2()
+		var l := d.length()
+		if l < ps and l > 0.001:
+			push += d / l * (1.0 - l / ps)
+	return push
 
 ## Start the attack animation; the hit lands when the weapon connects (CharFactory hit time).
 func _attack(t: CombatUnit) -> void:

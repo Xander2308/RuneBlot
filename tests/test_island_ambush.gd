@@ -115,3 +115,32 @@ func test_every_ambush_finds_room_for_its_enemies() -> void:
 			assert_true(s.stands_with(at, p, true), "%s: %s reachable on the same terrace" % [a[0], p])
 			assert_true(p.distance_to(at) > 4.0, "%s: enemies break out at a distance, not on top of the troop %s" % [a[0], p])
 	s.queue_free()
+
+func _min_gap(units: Array) -> float:
+	var best := INF
+	for i in units.size():
+		for j in range(i + 1, units.size()):
+			best = minf(best, (units[i] as CombatUnit).pos2().distance_to((units[j] as CombatUnit).pos2()))
+	return best
+
+func test_fighters_keep_room_between_them() -> void:
+	var s := await _scene()
+	await _enter(s, 0)
+	assert_true(_min_gap(s.battle.living(CombatUnit.Team.TROOP)) >= 1.5, "troop lines up with room (%.2f m)" % _min_gap(s.battle.living(CombatUnit.Team.TROOP)))
+	assert_true(_min_gap(s.battle.living(CombatUnit.Team.ENEMY)) >= 2.0, "enemies break out spread (%.2f m)" % _min_gap(s.battle.living(CombatUnit.Team.ENEMY)))
+	await _wait_until(func(): return s.battle.started, 400)
+	await _frames(360)   # three seconds of melee
+	var gaps: Array[float] = []
+	for team in [CombatUnit.Team.TROOP, CombatUnit.Team.ENEMY]:
+		var us: Array = s.battle.living(team)
+		for u in us:
+			var near := INF
+			for v in us:
+				if v != u:
+					near = minf(near, (u as CombatUnit).pos2().distance_to((v as CombatUnit).pos2()))
+			if near < INF:
+				gaps.append(near)
+	gaps.sort()
+	var median: float = gaps[gaps.size() / 2] if not gaps.is_empty() else 99.0
+	assert_true(median >= 1.3, "in the melee fighters do not clump (median gap %.2f m)" % median)
+	s.queue_free()

@@ -41,6 +41,7 @@ var ground: Callable  ## (x, z) -> height of the ground figures stand on; empty:
 ## Reinforcements: [[enemy_spec, berserker_at or null], …]; the next one comes when the enemies
 ## are down to wave_at fighters. The fight is only won when every wave is beaten.
 var waves: Array = []
+var personal_space := 0.0  ## m fighters keep from their own side (0: off, the Graybox-2 field)
 var wave_at := 2
 var wave := 0
 
@@ -223,7 +224,8 @@ func ground_y(x: float, z: float) -> float:
 func _spawn(u: CombatUnit, team: CombatUnit.Team, kind: String, role: TroopMember.Role, at: Vector3, rng: RandomNumberGenerator) -> void:
 	u.setup(team, kind, role, self)
 	_unit_root.add_child(u)
-	u.global_position = at + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))
+	var j := 0.3 if personal_space <= 0.0 else 0.0   # spaced spawns come placed already
+	u.global_position = at + Vector3(rng.randf_range(-j, j), 0, rng.randf_range(-j, j))
 	u.rotation.y = -PI / 2 if team == CombatUnit.Team.TROOP else PI / 2
 	_units.append(u)
 

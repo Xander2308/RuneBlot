@@ -62,7 +62,7 @@ func test_second_wave_with_the_berserker_comes_through_the_gate() -> void:
 	var g: Vector3 = (IslandLayout.GATE[0] + IslandLayout.GATE[1]) / 2.0
 	for e in s.battle.living(CombatUnit.Team.ENEMY):
 		var p: Vector3 = e.global_position
-		assert_true(Vector2(p.x, p.z).distance_to(Vector2(g.x, g.z)) < 6.0, "wave 2 starts at the gate %s" % p)
+		assert_true(Vector2(p.x, p.z).distance_to(Vector2(g.x, g.z)) < 7.0, "wave 2 starts at the gate %s" % p)
 		assert_true(s.stands_with(IslandLayout.BIG_FIGHT, Vector3(p.x, 0, p.z), true), "wave 2 can reach the arena %s" % p)
 	s.queue_free()
 
