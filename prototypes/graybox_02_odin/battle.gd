@@ -340,6 +340,24 @@ func nearest_enemy_of(u: CombatUnit) -> CombatUnit:
 		if d < best_d:
 			best_d = d
 			best = e
+	if mechanics and best and u.attack_range <= 3.0:
+		# duels instead of one clump: among the close enemies, the one fewest of ours are already on
+		var near := sqrt(best_d) + 3.0
+		var pick := best
+		var pick_score := INF
+		for e in living(other):
+			var d := e.pos2().distance_to(u.pos2())
+			if d > near:
+				continue
+			var on := 0
+			for o in living(u.team):
+				if o != u and o.target == e and o.attack_range <= 3.0:
+					on += 1
+			var score := on * 4.0 + d
+			if score < pick_score:
+				pick_score = score
+				pick = e
+		return pick
 	return best
 
 ## Nearest unit of `team` to a point (alive only unless include_dead), within max_dist.

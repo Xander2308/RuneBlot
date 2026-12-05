@@ -11,9 +11,10 @@ const LOOT_GUNST := 5.0    ## a loot bundle also holds a little Gunst
 const PICKUP := 1.6        ## m
 const FIGHT_ZOOM := 0.0    ## the battle close-up (the benchmark framing)
 const ENEMY_HP := 1.1      ## raiders are tougher than on the Graybox-2 field: an ambush must cost something
-const ENEMY_DAMAGE := 1.4
+const ENEMY_DAMAGE := 1.25
 const STRAGGLER := 14.0     ## m: a follower this far behind for STRAGGLER_TIME s – the troop regroups by itself
 const STRAGGLER_TIME := 3.0
+const LOST_TIME := 9.0
 const SPREAD := 1.7        ## the walking formation opens up to fighting distance
 const GAP := 1.6           ## m between two fighters when a fight begins
 const ENEMY_GAP := 2.2
@@ -212,6 +213,15 @@ func _process(delta: float) -> void:
 	_far_t = _far_t + delta if far > STRAGGLER else 0.0
 	if _far_t > STRAGGLER_TIME and not troop.is_regrouping():   # nobody stays stuck behind a corner
 		troop.regroup()
+	if _far_t > LOST_TIME:   # still hopelessly stuck (a fence corner): it catches up out of sight
+		var lead := Vector3(lp.x, 0, lp.z)
+		var taken: Array[Vector3] = [lead]
+		for m in troop.members():
+			if m.global_position.distance_to(lp) > STRAGGLER:
+				var behind := Vector3(sin(troop.leader.rotation.y), 0, cos(troop.leader.rotation.y))   # the leader walks along its −Z
+				var p := _spot_toward(lead, behind, taken)
+				m.global_position = p
+				taken.append(p)
 		_far_t = 0.0
 	for k in IslandLayout.AMBUSHES.size():
 		var a: Array = IslandLayout.AMBUSHES[k]

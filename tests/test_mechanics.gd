@@ -147,3 +147,20 @@ func test_raiders_hit_harder_as_a_pack() -> void:
 	w.take_damage(10.0, g)
 	assert_true(hp - w.hp >= 10.0 * (1.0 + BattleTuning.pack_bonus) - 0.01, "three raiders on one target: the pack bonus")
 	b.queue_free()
+
+func test_melee_spreads_into_duels_instead_of_one_clump() -> void:
+	var troop := []
+	for i in 4:
+		troop.append(["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, i * 1.6)])
+	var b := _battle(troop, [["grunt", Vector3(5, 0, 0)], ["grunt", Vector3(5, 0, 1.6)], ["grunt", Vector3(5, 0, 3.2)], ["grunt", Vector3(5, 0, 4.8)]])
+	await _frames(70)
+	var counts := {}
+	for u in b.living(CombatUnit.Team.TROOP):
+		if u.target:
+			counts[u.target] = counts.get(u.target, 0) + 1
+	var most := 0
+	for k in counts:
+		most = maxi(most, counts[k])
+	assert_true(most <= 2, "no enemy is mobbed by more than two warriors (max %d)" % most)
+	assert_true(counts.size() >= 3, "most enemies get an opponent (%d)" % counts.size())
+	b.queue_free()
