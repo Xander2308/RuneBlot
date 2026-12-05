@@ -66,6 +66,26 @@ Bilder einzelner Momente machen die `tools/shot_*.gd`.
   - Gunst-Ring auch beim Laufen.
   - Abschluss-Tafel am Ziel.
 
+## Zweiter Block (ab 18:40)
+
+- **Ton:**
+  - Alles ist selbst synthetisiert (`tools/synth_sfx.py`, ohne Samples).
+  - Effekte: Treffer auf Metall, Fleisch und Pfeil, Hiebe, Bogen, Bolzen, Sterben, Odins drei Kräfte, Feuerpfeile, Galdr, Berserker-Hieb, Horn und Trommel beim Hinterhalt, Tor, Beute, Sieg und Niederlage.
+  - Atmosphäre: Wind, Meer, Lagerfeuer und Schritte bei jedem Fußaufsatz (Kontaktphasen gemessen).
+  - Kriegstrommeln mit Bordun, solange ein Kampf läuft.
+  - Gleiche Sounds im selben Moment werden ausgedünnt.
+  - **Nicht nach Gehör abgemischt.**
+- **Kampf lesbarer:**
+  - Mehrere Angreifer umstellen einen Gegner, statt sich anzustellen.
+  - Funken bei Eisen auf Eisen.
+  - Getötete fliegen vom Schlag zurück.
+  - Der letzte Kill läuft in Zeitlupe.
+  - LP-Balken nur nach einem Treffer (2,5 s) oder unter der Hälfte.
+- **Gang:** In Bewegung halten die Arme die Bereitschaftshaltung. Schild und Schwert werden getragen, nicht wie beim Sprinter gepumpt. Kontaktbogen per `tools/shot_gait.gd`.
+- **Map:**
+  - Felsen sind jetzt Steine: flache Basis, Spaltfläche, Moos oben.
+  - Der Schlamm des Lagers hat einen ausgefransten, zertrampelten Rand statt einer weichen Scheibe.
+
 ## Entscheidungen, die ich getroffen habe
 
 - Die Insel-Gegner sind zäher als auf dem Graybox-2-Feld (LP ×1,1, Schaden ×1,25). Beim großen Kampf sind es LP ×1,0 und Schaden ×1,1, weil dort schon die Überzahl wirkt.
@@ -75,7 +95,8 @@ Bilder einzelner Momente machen die `tools/shot_*.gd`.
 
 ## Offen / bekannte Lücken
 
-- **Kein Ton.** Für das Kampfgefühl ist das die größte Lücke.
+- **Ton nicht gehört:** Pegel und Klangfarbe sind nur am Spektrum geprüft. Alex' Ohr muss entscheiden. Echte Aufnahmen kommen später.
+- Am Tor (Berserker) schwanken die Verluste stark: Je nach Lauf überleben 3 bis 7 von 8, weil das Umstellen mehr Leute in seinen Rundumschlag bringt.
 - Die Odin-Nutzung des Bots ist grob. Die Schwierigkeit sollte ein Mensch gegenprüfen.
 - Im Browser wirken die Figuren bei Abendlicht etwas dunkel.
 - Map-Design: Alex' Kritik ist noch nicht konkret. Welche Stellen stören?
