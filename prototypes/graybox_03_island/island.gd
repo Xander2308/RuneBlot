@@ -46,6 +46,8 @@ var _big := false
 var _fight_base_zoom := 0.0
 var _markers_on := false
 var _far_t := 0.0
+var end_panel: Control
+var _play_time := 0.0
 var arena_waiting: Array[Node3D] = []   ## wave 1 of the big fight, idling at the fires until you come
 var _wave0_spots: Array[Vector3] = []
 const ARENA_ENTRY := Vector3(-3, 0, 14)   ## where the path comes down into the arena
@@ -191,6 +193,7 @@ func _physics_process(_delta: float) -> void:
 		_place_arena_waiting()
 
 func _process(delta: float) -> void:
+	_play_time += delta
 	_toast_t -= delta
 	_toast.modulate.a = clampf(_toast_t, 0.0, 1.0)
 	_status.visible = battle == null
@@ -244,7 +247,7 @@ func _process(delta: float) -> void:
 	var g := IslandLayout.GOAL
 	if not _arrived and Vector2(lp.x, lp.z).distance_to(Vector2(g.x, g.z)) < 4.0:
 		_arrived = true
-		toast("Ziel erreicht – Level 1 geschafft")
+		_show_end()
 
 # ================================================================ ambush fights
 
@@ -376,6 +379,46 @@ func _begin_fight(seed: int, enemy_spec: Array, berserker_at: Variant, waves: Ar
 	world.set_dusk(true)
 	if loot_drop != null:   # an unclaimed bundle would sit in the middle of the next fight
 		_pick_up()
+
+## The goal: a carved board with what the run brought – ambushes, the big fight, loot, Gunst, time.
+func _show_end() -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = 4
+	add_child(cl)
+	end_panel = Control.new()
+	end_panel.set_anchors_preset(Control.PRESET_CENTER)
+	end_panel.position = Vector2(-330, -210)
+	end_panel.size = Vector2(660, 420)
+	cl.add_child(end_panel)
+	var plank := Panel.new()
+	plank.add_theme_stylebox_override("panel", UiArt.wood_style())
+	plank.set_anchors_preset(Control.PRESET_FULL_RECT)
+	end_panel.add_child(plank)
+	var t := _label(UiArt.title_font(), 46, UiArt.GOLD)
+	t.text = "LEVEL 1 GESCHAFFT"
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.position = Vector2(0, 24)
+	t.size = Vector2(660, 60)
+	end_panel.add_child(t)
+	var ambushes := 0
+	for a in IslandLayout.AMBUSHES:
+		ambushes += 1 if _seen.has(a[0]) else 0
+	var body := _label(UiArt.body_font(), 24, UiArt.BONE)
+	body.name = "Body"
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.position = Vector2(30, 110)
+	body.size = Vector2(600, 240)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.text = "Hinterhalte: %d / %d\nDer große Kampf: %s\nBeute: %s\nGunst: %d\nZeit: %d:%02d" % [ambushes, IslandLayout.AMBUSHES.size(),
+		"gewonnen" if world.gate_open else "–", ", ".join(loot) if not loot.is_empty() else "keine", roundi(run_gunst),
+		int(_play_time) / 60, int(_play_time) % 60]
+	end_panel.add_child(body)
+	var hint := _label(UiArt.body_font(), 18, Color(0.85, 0.8, 0.7, 0.7))
+	hint.text = "Esc · zurück zum Menü"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.position = Vector2(0, 360)
+	hint.size = Vector2(660, 30)
+	end_panel.add_child(hint)
 
 ## Zoom that keeps a fight of this radius (m around its centre) in frame: the close-up for a
 ## tight melee, wider as archers and stragglers spread out.

@@ -187,3 +187,16 @@ func test_signposts_stand_at_the_forks_off_the_path() -> void:
 		assert_true(s.layout.walkable(q.x, q.z), "signpost on solid ground %s" % q)
 		assert_true(s.layout.path_distance(q.x, q.z) > 1.0, "beside the path, not on it %s" % q)
 	s.queue_free()
+
+func test_reaching_the_goal_shows_a_summary() -> void:
+	var s := await _scene()
+	s._seen["Waldrand"] = true
+	s.loot.append("Knochen")
+	var g: Vector3 = IslandLayout.GOAL
+	s.troop.leader.global_position = g
+	await _frames(3)
+	assert_true(s.end_panel != null and s.end_panel.visible, "a summary board at the goal")
+	var text: String = s.end_panel.get_node("Body").text
+	assert_true("1 / 5" in text, "it counts the ambushes (%s)" % text)
+	assert_true("Knochen" in text, "it lists the loot")
+	s.queue_free()
