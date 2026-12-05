@@ -975,6 +975,13 @@ func _round_tree(st: SurfaceTool, p: Vector3, s: float) -> void:
 		_blob(st, p + Vector3(0, 2.4 * s, 0) + off, Vector3.ONE * _rng.randf_range(0.7, 0.95) * s, col.lightened(_rng.randf_range(0.0, 0.1)), 0)
 	_blob(st, p + Vector3(0, 3.0 * s, 0), Vector3.ONE * 0.8 * s, col.lightened(0.08), 0)
 
+## A tall tree just south of a path (the camera looks north from there) would hide the troop.
+func blocks_view(q: Vector2) -> bool:
+	for back in [2.0, 4.0, 6.0, 8.0]:
+		if layout.path_distance(q.x, q.y - back) < 2.6:
+			return true
+	return false
+
 func _vegetation() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1059,6 +1066,8 @@ func _rims(st: SurfaceTool) -> void:
 
 func _tree(st: SurfaceTool, q: Vector2) -> void:
 	if not layout.walkable(q.x, q.y) or layout.path_distance(q.x, q.y) < 2.6:
+		return
+	if blocks_view(q):
 		return
 	var y := layout.level_at(q.x, q.y)
 	var p := Vector3(q.x, y, q.y)

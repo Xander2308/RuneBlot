@@ -452,6 +452,11 @@ func _animate_tick(delta: float) -> void:
 	if anim == null:
 		return
 	anim.speed_scale = battle.world_speed
+	if _clip == "run" and model != null:   # stride matched to the ground speed (Locomotion.GAIT)
+		var g: Array = Locomotion.GAIT.get(MODEL_FOR.get(kind, "warrior"), Locomotion.GAIT["warrior"])
+		var native: float = float(g[1]) * model.scale.x
+		var ground := Vector2(velocity.x, velocity.z).length() / maxf(battle.world_speed, 0.001)   # velocity already carries the slow-mo
+		anim.speed_scale = battle.world_speed * clampf(ground / maxf(native, 0.1), 0.45, 1.4)
 	if _punch > 0.0:
 		_punch = maxf(0.0, _punch - delta * 6.0)
 		var sc: float = MODEL_SCALE.get(kind, 1.45)

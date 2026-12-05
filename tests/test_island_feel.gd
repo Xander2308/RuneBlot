@@ -100,3 +100,10 @@ func test_a_fight_starts_from_where_everyone_stands() -> void:
 	await _frames(30)
 	assert_true(s.battle.started, "then the fight begins")
 	s.queue_free()
+
+func test_no_tall_tree_hides_the_path_from_the_camera() -> void:
+	var s := await _scene()
+	var w: IslandWorld = s.world
+	assert_true(w.blocks_view(Vector2(-20, 36 + 3)), "3 m south of the forest path a tree stands in the camera's way")
+	assert_false(w.blocks_view(Vector2(-20, 36 - 6)), "north of a path is fine")
+	s.queue_free()

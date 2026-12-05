@@ -16,7 +16,8 @@ func test_scene_units_use_rigged_models() -> void:
 	scene.world_speed = 0.02
 	await tree.physics_frame
 	await tree.physics_frame
-	assert_near(scene.all_units()[0].anim.speed_scale, 0.02, 0.0001, "animations slow down with Odin's time")
+	var sc: float = scene.all_units()[0].anim.speed_scale   # the run stride factor (0.45…1.4) rides on top
+	assert_true(sc >= 0.02 * 0.45 - 0.0001 and sc <= 0.02 * 1.4 + 0.0001, "animations slow down with Odin's time (%.4f)" % sc)
 	var u: CombatUnit = scene.living(CombatUnit.Team.TROOP)[2]
 	u.take_damage(99999.0, null)
 	assert_true(scene.find_children("*", "Decal", true, false).size() >= 1, "blood stays on the ground")
