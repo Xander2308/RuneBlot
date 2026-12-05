@@ -15,3 +15,6 @@ func assert_false(cond: bool, msg: String) -> void:
 func assert_near(a: float, b: float, eps: float, msg: String) -> void:
 	if absf(a - b) > eps:
 		failures.append("%s (got %s, expected %s ± %s)" % [msg, a, b, eps])
+
+func assert_eq(a: Variant, b: Variant, msg: String) -> void:
+	assert_true(a == b, "%s (got %s, expected %s)" % [msg, str(a), str(b)])

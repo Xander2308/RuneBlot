@@ -106,6 +106,150 @@ var _rng := RandomNumberGenerator.new()
 var _noise := FastNoiseLite.new()
 var _blockers: StaticBody3D
 var _flat_mat: StandardMaterial3D
+## 0 day, 1 evening: blends toward dusk_target (fights happen at dusk, walking in brighter day).
+var dusk := 0.0
+var dusk_target := 0.0
+const DUSK_RATE := 0.7   # per second: about 1.5 s for the switch
+var _env: Environment
+var _sun: DirectionalLight3D
+var _fire_lights: Array[OmniLight3D] = []
+var _veg_mat: ShaderMaterial
+var markers := {}   ## ambush name → [ring, label]
+
+## Vegetation: vertex colours like the rest, dissolving (dither) right in front of the camera and in
+## a tube between the camera and what it looks at, so trees never hide the troop or a fight.
+const VEG_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley;
+uniform vec3 focus = vec3(0.0, -1000.0, 0.0);
+uniform float hole = 0.0;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+float bayer(vec2 p) {
+	ivec2 i = ivec2(mod(p, 4.0));
+	int m[16] = int[](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+	return (float(m[i.y * 4 + i.x]) + 0.5) / 16.0;
+}
+void fragment() {
+	ALBEDO = pow(COLOR.rgb, vec3(2.2));
+	ROUGHNESS = 0.92;
+	vec3 cam = CAMERA_POSITION_WORLD;
+	float fade = 1.0 - smoothstep(5.0, 9.0, distance(wpos, cam));
+	if (hole > 0.0) {
+		vec3 d = focus - cam;
+		float t = clamp(dot(wpos - cam, d) / dot(d, d), 0.0, 1.0);
+		float r = distance(wpos, cam + d * t);
+		float tube = (1.0 - smoothstep(hole * 0.6, hole, r)) * smoothstep(0.15, 0.3, t) * (1.0 - smoothstep(0.92, 1.02, t));
+		fade = max(fade, tube * 0.93);
+	}
+	if (fade > bayer(FRAGCOORD.xy)) discard;
+}
+"""
+
+## Opens the see-through tube toward a point (radius 0 closes it).
+func see_through(point: Vector3, radius: float) -> void:
+	if _veg_mat:
+		_veg_mat.set_shader_parameter("focus", point + Vector3(0, 1.0, 0))
+		_veg_mat.set_shader_parameter("hole", radius)
+
+## An ambush that has been sprung loses its ground marking.
+func clear_marker(name: String) -> void:
+	for n in markers.get(name, []):
+		(n as Node3D).visible = false
+const DAY := {"sun_rot": Vector3(-40, -55, 0), "sun_col": Color(1.0, 0.88, 0.7), "sun_e": 2.9, "amb": Color(0.74, 0.78, 0.84), "amb_e": 0.9,
+	"bg": Color(0.32, 0.53, 0.75), "fog": Color(0.66, 0.75, 0.86), "fog_d": 0.0006, "exp": 1.2, "fire": 1.0}
+const DUSK := {"sun_rot": Vector3(-16, -62, 0), "sun_col": Color(1.0, 0.58, 0.32), "sun_e": 2.2, "amb": Color(0.62, 0.56, 0.62), "amb_e": 0.78,
+	"bg": Color(0.24, 0.3, 0.42), "fog": Color(0.62, 0.5, 0.48), "fog_d": 0.0011, "exp": 1.12, "fire": 2.4}
+
+## The bundle an ambush leaves behind: a tied cloth sack with a coin and a bone on it, a warm glow
+## and a painted gold ring so it reads from the walking camera.
+static func loot_bundle() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Loot"
+	var bob := Node3D.new()
+	bob.scale = Vector3.ONE * 1.4
+	root.add_child(bob)
+	var sack := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.38
+	sm.height = 0.62
+	sm.radial_segments = 7
+	sm.rings = 4
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_color = Color(0.55, 0.4, 0.26)
+	cloth.roughness = 0.95
+	sm.material = cloth
+	sack.mesh = sm
+	sack.position.y = 0.3
+	bob.add_child(sack)
+	var neck := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.06
+	cm.bottom_radius = 0.16
+	cm.height = 0.22
+	cm.radial_segments = 6
+	cm.material = cloth
+	neck.mesh = cm
+	neck.position.y = 0.66
+	bob.add_child(neck)
+	for item in [["coin.glb", Vector3(0.32, 0.12, 0.18), 0.55], ["bone_long.glb", Vector3(-0.28, 0.06, 0.12), 0.5]]:
+		var ps := load("res://assets/models/odin/" + item[0]) as PackedScene
+		if ps:
+			var n: Node3D = ps.instantiate()
+			n.position = item[1]
+			n.scale = Vector3.ONE * item[2]
+			n.rotation = Vector3(0.3, randf() * TAU, 0.2)
+			bob.add_child(n)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.8, 0.4)
+	l.light_energy = 1.4
+	l.omni_range = 3.5
+	l.position.y = 1.0
+	root.add_child(l)
+	var ring := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(2.2, 2.2)
+	qm.orientation = PlaneMesh.FACE_Y
+	var rs := ShaderMaterial.new()
+	rs.shader = CombatUnit._ring_shader()
+	rs.set_shader_parameter("tint", Color(1.0, 0.78, 0.3))
+	rs.set_shader_parameter("strength", 0.7)
+	qm.material = rs
+	ring.mesh = qm
+	ring.position.y = 0.04
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ring)
+	var tw := bob.create_tween().set_loops()
+	tw.tween_property(bob, "position:y", 0.12, 0.9).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(bob, "position:y", 0.0, 0.9).set_trans(Tween.TRANS_SINE)
+	return root
+
+func set_dusk(on: bool, instant := false) -> void:
+	dusk_target = 1.0 if on else 0.0
+	if instant:
+		dusk = dusk_target
+		_apply_light()
+
+func _process(delta: float) -> void:
+	if dusk != dusk_target:
+		dusk = move_toward(dusk, dusk_target, DUSK_RATE * delta)
+		_apply_light()
+
+func _apply_light() -> void:
+	if _env == null:
+		return
+	var t := smoothstep(0.0, 1.0, dusk)
+	_sun.rotation_degrees = (DAY.sun_rot as Vector3).lerp(DUSK.sun_rot, t)
+	_sun.light_color = (DAY.sun_col as Color).lerp(DUSK.sun_col, t)
+	_sun.light_energy = lerpf(DAY.sun_e, DUSK.sun_e, t)
+	_env.ambient_light_color = (DAY.amb as Color).lerp(DUSK.amb, t)
+	_env.ambient_light_energy = lerpf(DAY.amb_e, DUSK.amb_e, t)
+	_env.background_color = (DAY.bg as Color).lerp(DUSK.bg, t)
+	_env.fog_light_color = (DAY.fog as Color).lerp(DUSK.fog, t)
+	_env.fog_density = lerpf(DAY.fog_d, DUSK.fog_d, t)
+	_env.tonemap_exposure = lerpf(DAY["exp"], DUSK["exp"], t)
+	for l in _fire_lights:
+		l.light_energy = l.get_meta("base") * lerpf(DAY.fire, DUSK.fire, t)
 
 func build(l: IslandLayout) -> void:
 	layout = l
@@ -178,6 +322,9 @@ func _light() -> void:
 	sun.directional_shadow_max_distance = 170.0
 	sun.directional_shadow_blend_splits = true
 	add_child(sun)
+	_env = e
+	_sun = sun
+	_apply_light()   # day values above are only defaults; DAY/DUSK decide
 
 # ================================================================ mesh helpers (flat shaded, vertex colours)
 
@@ -764,11 +911,10 @@ func _vegetation() -> void:
 		placed += 1
 	_rims(st)
 	var veg := _mesh(st, true)
-	var vm := _flat_mat.duplicate() as StandardMaterial3D
-	vm.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER   # trees right in front of the close camera dissolve
-	vm.distance_fade_min_distance = 5.0
-	vm.distance_fade_max_distance = 9.0
-	veg.material_override = vm
+	_veg_mat = ShaderMaterial.new()
+	_veg_mat.shader = Shader.new()
+	_veg_mat.shader.code = VEG_SHADER
+	veg.material_override = _veg_mat
 	_rocks()
 
 ## Spiky leaf plant (agave/fern), green or rust-red like the reference's accents.
@@ -896,9 +1042,11 @@ func _fire(pos: Vector3, big: bool) -> void:
 	var l := OmniLight3D.new()
 	l.light_color = Color(1.0, 0.6, 0.3)
 	l.light_energy = 2.5 if big else 1.6
+	l.set_meta("base", l.light_energy)
 	l.omni_range = 7.0
 	l.position.y = 1.4
 	f.add_child(l)
+	_fire_lights.append(l)
 	var fp := LookA.fire_particles()
 	fp.position.y = 0.45 * s
 	fp.scale = Vector3.ONE * s / 1.5   # flames grow with the log pile
@@ -969,11 +1117,11 @@ func _ships() -> void:
 
 func _markers() -> void:
 	for a in IslandLayout.AMBUSHES:
-		_marker(a[1], ("Hinterhalt · " + a[0]) + (" (Abstecher)" if a[2] else ""), Color(0.85, 0.2, 0.12), 3.0)
+		markers[a[0]] = _marker(a[1], ("Hinterhalt · " + a[0]) + (" (Abstecher)" if a[2] else ""), Color(0.85, 0.2, 0.12), 3.0)
 	_marker(IslandLayout.BIG_FIGHT, "Großer Kampf", Color(0.95, 0.7, 0.2), 7.0)
 	_marker(IslandLayout.GOAL, "Ziel", UiArt.BONE, 3.0)
 
-func _marker(at: Vector3, text: String, col: Color, r: float) -> void:
+func _marker(at: Vector3, text: String, col: Color, r: float) -> Array:
 	var y := layout.walk_height(at.x, at.z)
 	var ring := MeshInstance3D.new()
 	var qm := QuadMesh.new()
@@ -1012,4 +1160,5 @@ void fragment() {
 	l.visibility_range_end = 55.0
 	l.position = Vector3(at.x, y + 3.2, at.z)
 	add_child(l)
+	return [ring, l]
 

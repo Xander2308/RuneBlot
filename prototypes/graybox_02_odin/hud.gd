@@ -75,7 +75,7 @@ func setup(b: Battle, o: OdinMode, bowl: Bowl) -> void:
 		_tablets.append(t)
 	var help := _label(UiArt.body_font(), 15, Color(0.85, 0.8, 0.7, 0.45))
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	help.text = HELP
+	help.text = HELP if b.standalone else "Leertaste Odin · 1/2/3 Kraft · Esc Menü"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.position = Vector2(16, -30)

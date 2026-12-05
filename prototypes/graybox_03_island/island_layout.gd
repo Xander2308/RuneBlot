@@ -50,13 +50,16 @@ const PATHS := [
 ]
 
 ## Ambushes (each happens once): [name, position, optional detour?]
+## [name, trigger point, detour?, enemies, berserker?]
 const AMBUSHES := [
-	["Waldrand", Vector3(-22, 0, 35), false],
-	["Weide", Vector3(-8, 0, -50), true],
-	["Tor", Vector3(26, 0, 7), false],
-	["Steg", Vector3(29, 0, -28.9), true],
-	["Südweiden", Vector3(28, 0, 36), true],
+	["Waldrand", Vector3(-22, 0, 35), false, ["grunt", "grunt", "grunt", "enemy_archer"], false],
+	["Weide", Vector3(-8, 0, -50), true, ["grunt", "grunt", "enemy_archer", "enemy_archer"], false],
+	["Tor", Vector3(26, 0, 7), false, ["grunt", "grunt", "grunt", "enemy_archer"], true],
+	["Steg", Vector3(37.6, 0, -25.7), true, ["grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], false],
+	["Südweiden", Vector3(28, 0, 36), true, ["grunt", "grunt", "grunt", "grunt", "enemy_archer", "enemy_archer"], false],
 ]
+## Bag pieces an ambush can drop (they take effect once the bag becomes a deck – design decision 1).
+const LOOT := ["Würfel (W8)", "Knochen", "Münze", "Runentafel", "Wolfszahn"]
 
 var _h := PackedFloat32Array()      # terrain height at grid vertices (from the Meshy mesh)
 var _walk_h := PackedFloat32Array() # where figures stand (bridges lift them)

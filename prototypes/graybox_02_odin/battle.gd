@@ -29,6 +29,14 @@ const ARENA := Vector2(32, 20)
 @export var start_delay := -1.0  ## < 0: use BattleTuning.start_delay
 @export var auto_start := true
 @export var with_ui := false  ## battle.tscn: true (Odin mode, bowl, FX, HUD, input)
+@export var standalone := true  ## false: fights on someone else's ground (island ambush) – no arena, camera or menu keys
+
+## Who fights where (absolute positions). Defaults: the Graybox-2 battlefield.
+var troop_spec: Array = TROOP
+var enemy_spec: Array = ENEMIES
+var berserker_at: Variant = Vector3(8.5, 0, 0)  ## null: no berserker
+var gunst_start := -1.0  ## < 0: BattleTuning.gunst_start
+var ground: Callable  ## (x, z) -> height of the ground figures stand on; empty: flat at 0
 
 var world_speed := 1.0
 var clock := 0.0
@@ -46,7 +54,8 @@ var hud: BattleHud
 var cam_rig: BattleCamera
 
 func _ready() -> void:
-	_build_arena()
+	if standalone:
+		_build_arena()
 	_unit_root = Node3D.new()
 	add_child(_unit_root)
 	restart()
@@ -65,8 +74,9 @@ func _build_ui() -> void:
 	hud.visible = true  # carved HUD (U hides it for clean look shots)
 	odin.setup(self, bowl)
 	odin.state_changed.connect(func(st): fx.set_active(st != OdinMode.State.IDLE))
-	odin.state_changed.connect(func(st): if st == OdinMode.State.IDLE: cam_rig.back_home())
-	odin.entered.connect(cam_rig.focus)
+	if cam_rig:
+		odin.state_changed.connect(func(st): if st == OdinMode.State.IDLE: cam_rig.back_home())
+		odin.entered.connect(cam_rig.focus)
 	odin.released.connect(show_power_fx)
 	ended.connect(func(v): hud.show_banner(v))
 
@@ -84,6 +94,19 @@ func full_restart() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not with_ui:
+		return
+	if not standalone:
+		if event.is_action_pressed("odin"):
+			odin.handle_space()
+		elif event.is_action_pressed("mode_1"):
+			odin.handle_power_key(OdinMode.BLITZ)
+		elif event.is_action_pressed("mode_2"):
+			odin.handle_power_key(OdinMode.ROOTS)
+		elif event.is_action_pressed("mode_3"):
+			odin.handle_power_key(OdinMode.VALKYRIE)
+		else:
+			return
+		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("restart"):
 		full_restart()
@@ -116,7 +139,7 @@ func show_power_fx(power: int, at: Vector3) -> void:
 	cm.material = m
 	mi.mesh = cm
 	add_child(mi)
-	mi.global_position = at + Vector3(0, cm.height / 2.0, 0)
+	mi.global_position = Vector3(at.x, ground_y(at.x, at.z), at.z) + Vector3(0, cm.height / 2.0, 0)
 	var tw := create_tween()
 	tw.tween_property(m, "albedo_color:a", 0.0, 0.7)
 	tw.tween_callback(mi.queue_free)
@@ -131,16 +154,39 @@ func restart() -> void:
 	is_over = false
 	_since_ready = 0.0
 	gunst = Gunst.new()
-	gunst.value = BattleTuning.gunst_start
+	gunst.value = BattleTuning.gunst_start if gunst_start < 0.0 else gunst_start
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	for t in TROOP:
+	for t in troop_spec:
 		_spawn(CombatUnit.new(), CombatUnit.Team.TROOP, t[0], t[1], t[2], rng)
-	for e in ENEMIES:
+	for e in enemy_spec:
 		var r: TroopMember.Role = TroopMember.Role.ARCHER if e[0] == "enemy_archer" else TroopMember.Role.WARRIOR
 		_spawn(CombatUnit.new(), CombatUnit.Team.ENEMY, e[0], r, e[1], rng)
-	berserker = Berserker.new()
-	_spawn(berserker, CombatUnit.Team.ENEMY, "berserker", TroopMember.Role.WARRIOR, Vector3(8.5, 0, 0), rng)
+	berserker = null
+	if berserker_at != null:
+		berserker = Berserker.new()
+		_spawn(berserker, CombatUnit.Team.ENEMY, "berserker", TroopMember.Role.WARRIOR, berserker_at, rng)
+	_face_each_other()
+
+## Both sides turn toward the other side's middle (the Graybox-2 field: troop looks +x, enemies −x).
+func _face_each_other() -> void:
+	var mid := {}
+	for team in [CombatUnit.Team.TROOP, CombatUnit.Team.ENEMY]:
+		var s := Vector3.ZERO
+		var n := 0
+		for u in _units:
+			if u.team == team:
+				s += u.global_position
+				n += 1
+		mid[team] = s / maxi(n, 1)
+	for u in _units:
+		var other: Vector3 = mid[CombatUnit.Team.ENEMY if u.team == CombatUnit.Team.TROOP else CombatUnit.Team.TROOP]
+		var d := other - u.global_position
+		if Vector2(d.x, d.z).length() > 0.01:
+			u.rotation.y = atan2(-d.x, -d.z)
+
+func ground_y(x: float, z: float) -> float:
+	return float(ground.call(x, z)) if ground.is_valid() else 0.0
 
 func _spawn(u: CombatUnit, team: CombatUnit.Team, kind: String, role: TroopMember.Role, at: Vector3, rng: RandomNumberGenerator) -> void:
 	u.setup(team, kind, role, self)
@@ -160,6 +206,8 @@ func fight_centre() -> Vector3:
 	if n == 0:
 		return BattleCamera.HOME_LOOK
 	var c := sum / n
+	if not standalone:
+		return c
 	return Vector3(clampf(c.x, -ARENA.x * 0.3, ARENA.x * 0.3), 0.0, clampf(c.z, -ARENA.y * 0.3, ARENA.y * 0.25))
 
 func _physics_process(delta: float) -> void:
@@ -221,8 +269,8 @@ func on_death(unit: CombatUnit, _killer: CombatUnit) -> void:
 		gunst.add(BattleTuning.gunst_per_kill)
 
 func show_shot(from: CombatUnit, to: CombatUnit) -> void:
-	var a := from.global_position + Vector3(0, 1.0, 0)
-	var b := to.global_position + Vector3(0, 1.0, 0)
+	var a := from.vis_pos() + Vector3(0, 1.0, 0)
+	var b := to.vis_pos() + Vector3(0, 1.0, 0)
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.05, 0.05, a.distance_to(b))

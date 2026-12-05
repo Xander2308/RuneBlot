@@ -50,6 +50,7 @@ var _clip := ""
 var _hit_at := -1.0
 var _hit_target: CombatUnit
 var _punch := 0.0
+var _visual: Node3D   ## everything you see; lifted onto uneven ground (the body itself moves flat)
 
 func setup(t: Team, k: String, r: TroopMember.Role, b: Battle) -> void:
 	team = t
@@ -72,6 +73,8 @@ func _base_color() -> Color:
 	return TroopMember.ROLE_COLORS[role] if team == Team.TROOP else C_ENEMY
 
 func _build_visuals() -> void:
+	_visual = Node3D.new()
+	add_child(_visual)
 	_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = radius
@@ -91,7 +94,7 @@ func _build_visuals() -> void:
 		cm.material = _mat
 		_body_mesh.mesh = cm
 		_body_mesh.position.y = height / 2.0
-		add_child(_body_mesh)
+		_visual.add_child(_body_mesh)
 	if team == Team.ENEMY or model != null:
 		var ring := MeshInstance3D.new()
 		if model != null:
@@ -108,7 +111,7 @@ func _build_visuals() -> void:
 			ring.mesh = qm
 			ring.position.y = 0.03
 			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(ring)
+			_visual.add_child(ring)
 			_ring = ring
 		else:
 			var tm := TorusMesh.new()
@@ -121,12 +124,12 @@ func _build_visuals() -> void:
 			ring.mesh = tm
 			ring.scale = Vector3(1, 0.1, 1)
 			ring.position.y = 0.02
-			add_child(ring)
+			_visual.add_child(ring)
 			_ring = ring
 	# hp bar (billboard quads)
 	_hp_root = Node3D.new()
 	_hp_root.position.y = height + 0.35
-	add_child(_hp_root)
+	_visual.add_child(_hp_root)
 	var back := MeshInstance3D.new()
 	back.mesh = _quad(Vector2(0.9, 0.12), Color(0.15, 0.15, 0.15))
 	_hp_root.add_child(back)
@@ -141,7 +144,7 @@ func _build_visuals() -> void:
 	_status.outline_size = 16
 	_status.modulate = Color(1, 0.9, 0.6)
 	_status.no_depth_test = true
-	add_child(_status)
+	_visual.add_child(_status)
 
 static var _ring_sh: Shader
 
@@ -171,7 +174,7 @@ func _build_model() -> void:
 	model = CharFactory.make(mk)
 	var sc: float = MODEL_SCALE.get(kind, 1.45)
 	model.scale = Vector3.ONE * sc
-	add_child(model)
+	_visual.add_child(model)
 	anim = model.get_node("Anim")
 	var tint := Color(1, 1, 1)
 	if team == Team.ENEMY:
@@ -217,6 +220,14 @@ func _quad(size: Vector2, c: Color) -> QuadMesh:
 func pos2() -> Vector2:
 	return Vector2(global_position.x, global_position.z)
 
+## Where the figure is seen: on the ground of the battlefield (flat arena: y 0).
+func vis_pos() -> Vector3:
+	return global_position + Vector3(0, _visual.position.y if _visual else 0.0, 0)
+
+func _lift() -> void:
+	if _visual and battle:
+		_visual.position.y = battle.ground_y(global_position.x, global_position.z) - global_position.y
+
 func is_stunned() -> bool:
 	return battle.clock < stunned_until
 
@@ -243,7 +254,7 @@ func take_damage(amount: float, from: CombatUnit) -> void:
 	hp -= amount
 	_flash()
 	if model != null and amount > 0.0:
-		LookA.blood_burst(global_position + Vector3(0, height * 0.6, 0), battle)
+		LookA.blood_burst(vis_pos() + Vector3(0, height * 0.6, 0), battle)
 	if from:
 		battle.on_hit(from, self)
 	if hp <= 0.0:
@@ -274,7 +285,7 @@ func _die(from: CombatUnit) -> void:
 	_hit_at = -1.0
 	if model != null:
 		_play("death", true)
-		LookA.blood_decal(global_position, battle, 1.4 if kind != "berserker" else 2.4)
+		LookA.blood_decal(vis_pos(), battle, 1.4 if kind != "berserker" else 2.4)
 	else:
 		rotation.z = PI / 2  # falls over and stays there
 		position.y = radius
@@ -295,7 +306,10 @@ func _flash() -> void:
 	tw.tween_property(_mat, "albedo_color", _base_color() if alive else _base_color().darkened(0.45), 0.15)
 
 func _physics_process(delta: float) -> void:
-	if not alive or battle == null:
+	if battle == null:
+		return
+	_lift()
+	if not alive:
 		return
 	_hp_front.scale.x = clampf(hp / max_hp, 0.0, 1.0)
 	_hp_front.position.x = -0.45 * (1.0 - _hp_front.scale.x)
