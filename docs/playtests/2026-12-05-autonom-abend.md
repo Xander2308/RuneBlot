@@ -86,6 +86,13 @@ Bilder einzelner Momente machen die `tools/shot_*.gd`.
   - Felsen sind jetzt Steine: flache Basis, Spaltfläche, Moos oben.
   - Der Schlamm des Lagers hat einen ausgefransten, zertrampelten Rand statt einer weichen Scheibe.
 
+- **Berserker:** In den letzten 0,9 s seines Ausholens springen Kämpfer aus dem roten Kreis. Schildträger bleiben stehen und halten dagegen.
+- **Meer:**
+  - Tieferes, ruhigeres Blau mit einem Türkisstreifen über dem Schelf.
+  - Die Langschiffe schwimmen wieder auf dem Rumpf. Vorher ragten nur Segel und Steven aus dem Wasser.
+  - Dunkle, nasse Seefelsen.
+- **Browser:** Pfützen im Lagerschlamm wirken nass statt wie schwarze Löcher.
+
 ## Entscheidungen, die ich getroffen habe
 
 - Die Insel-Gegner sind zäher als auf dem Graybox-2-Feld (LP ×1,1, Schaden ×1,25). Beim großen Kampf sind es LP ×1,0 und Schaden ×1,1, weil dort schon die Überzahl wirkt.
@@ -96,6 +103,7 @@ Bilder einzelner Momente machen die `tools/shot_*.gd`.
 ## Offen / bekannte Lücken
 
 - **Ton nicht gehört:** Pegel und Klangfarbe sind nur am Spektrum geprüft. Alex' Ohr muss entscheiden. Echte Aufnahmen kommen später.
+- Der Bot fand einmal die Völva oben an der Westtreppe (−40,7 / 11,1) hängend. Der Navigationspfad existiert. Sie klemmt wohl am Rand der Treppe an der Klippe. Nach 9 s holt die Sicherung sie nach. Ursache noch offen.
 - Am Tor (Berserker) schwanken die Verluste stark: Je nach Lauf überleben 3 bis 7 von 8, weil das Umstellen mehr Leute in seinen Rundumschlag bringt.
 - Die Odin-Nutzung des Bots ist grob. Die Schwierigkeit sollte ein Mensch gegenprüfen.
 - Im Browser wirken die Figuren bei Abendlicht etwas dunkel.
