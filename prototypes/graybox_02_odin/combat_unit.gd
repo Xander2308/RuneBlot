@@ -269,6 +269,8 @@ func take_damage(amount: float, from: CombatUnit) -> void:
 	var ranged := from != null and is_instance_valid(from) and from.attack_range > 3.0
 	var metal := shield_wall or kind in ["shield", "leader"] or amount <= 0.0   # a blocked blow rings on the shield
 	battle.sfx("arrow_hit" if ranged else ("hit_metal" if metal else "hit_flesh"), vis_pos() + Vector3(0, 1.0, 0))
+	if metal and not ranged and battle.with_ui and model != null:
+		LookA.spark_burst(vis_pos() + Vector3(0, height * 0.55, 0), battle)
 	if model != null and amount > 0.0:
 		LookA.blood_burst(vis_pos() + Vector3(0, height * 0.6, 0), battle)
 	if from:
@@ -289,8 +291,13 @@ func revive() -> void:
 		rotation.x = 0.0
 		rotation.z = 0.0
 	position.y = 0.0
-	_play("idle", true)
 	_shape.disabled = false
+	if _visual and (absf(_visual.position.x) > 0.001 or absf(_visual.position.z) > 0.001):
+		var off := global_transform.basis * Vector3(_visual.position.x, 0, _visual.position.z)
+		_visual.position.x = 0.0
+		_visual.position.z = 0.0
+		move_and_collide(off)   # gets up where the body lay (not inside a rock)
+	_play("idle", true)
 	_hp_root.visible = true
 	_mat.albedo_color = _base_color()
 
@@ -314,6 +321,13 @@ func _die(from: CombatUnit) -> void:
 	if _ring:
 		_ring.visible = false
 	_mat.albedo_color = _base_color().darkened(0.45)
+	if from != null and is_instance_valid(from) and _visual:   # thrown back from the blow
+		var away := pos2() - from.pos2()
+		if away.length() > 0.01:
+			var push := global_transform.basis.inverse() * Vector3(away.x, 0, away.y).normalized() * (0.9 if kind == "berserker" else 0.6)
+			var tw := create_tween().set_parallel()   # x and z only: the height stays with the ground
+			tw.tween_property(_visual, "position:x", push.x, 0.35).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+			tw.tween_property(_visual, "position:z", push.z, 0.35).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	battle.sfx("death", vis_pos(), 2.0 if kind == "berserker" else 0.0)
 	battle.on_death(self, from)
 	died.emit(self)
@@ -452,7 +466,12 @@ func _act(dt: float) -> void:
 	var dist := to.length()
 	var ranged := attack_range > 3.0
 	var move := Vector2.ZERO
-	if dist > attack_range:
+	if not ranged and battle.mechanics:
+		var goal := _engage_point(target)   # its own side of the foe: attackers surround, never queue
+		var g := goal - pos2()
+		if g.length() > 0.2:
+			move = g.normalized()
+	elif dist > attack_range:
 		move = to.normalized()
 	elif ranged and dist < attack_range * 0.6:
 		move = -to.normalized()  # keep distance
@@ -504,6 +523,20 @@ func _form_up(delta: float) -> void:
 	_play("run")
 
 ## Push away from own-side fighters closer than battle.personal_space (stronger the closer).
+const ENGAGE_SPREAD := 1.15   ## rad: two comrades on one foe keep at least this far apart around it
+## Where to stand to strike `t`: on the circle of reach round it, turned away from the comrades
+## already fighting it, so three warriors on one raider stand round him, not in a line.
+func _engage_point(t: CombatUnit) -> Vector2:
+	var a := (pos2() - t.pos2()).angle()
+	for o in battle.living(team):
+		if o == self or o.target != t or o.attack_range > 3.0:
+			continue
+		var ao := (o.pos2() - t.pos2()).angle()
+		var diff := angle_difference(ao, a)
+		if absf(diff) < ENGAGE_SPREAD:
+			a += (ENGAGE_SPREAD - absf(diff)) * (signf(diff) if diff != 0.0 else (1.0 if get_instance_id() > o.get_instance_id() else -1.0))
+	return t.pos2() + Vector2.from_angle(a) * maxf(attack_range * 0.85, t.radius + radius + 0.2)
+
 func _personal_space() -> Vector2:
 	var ps := battle.personal_space
 	if ps <= 0.0:

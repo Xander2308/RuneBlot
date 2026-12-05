@@ -42,3 +42,13 @@ func test_diorama_bowl_rises_at_the_edges() -> void:
 	var mesh := LookA.ground_mesh(arena + LookA.GROUND_EXTRA, arena)
 	var aabb := mesh.get_aabb()
 	assert_true(aabb.size.y > 3.0, "ground mesh carries the bowl")
+
+func test_sparks_fly_where_iron_meets_iron() -> void:
+	var n := Node3D.new()
+	tree.root.add_child(n)
+	LookA.spark_burst(Vector3(1, 1, 0), n)
+	var ps := n.find_children("*", "GPUParticles3D", true, false)
+	assert_eq(ps.size(), 1, "one burst")
+	assert_true((ps[0] as GPUParticles3D).one_shot and (ps[0] as GPUParticles3D).emitting, "a single bright burst")
+	assert_eq(n.find_children("*", "OmniLight3D", true, false).size(), 1, "with a flash of light")
+	n.queue_free()

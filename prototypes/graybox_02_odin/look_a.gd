@@ -749,6 +749,38 @@ static func blood_burst(at: Vector3, parent: Node) -> void:
 	p.emitting = true
 	p.finished.connect(p.queue_free)
 
+## Iron on iron: a spray of short bright sparks and a blink of light.
+static func spark_burst(at: Vector3, parent: Node) -> void:
+	var p := GPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.amount = 12
+	p.lifetime = 0.32
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 0.6, 0)
+	pm.spread = 75
+	pm.initial_velocity_min = 3.0
+	pm.initial_velocity_max = 6.5
+	pm.gravity = Vector3(0, -14, 0)
+	pm.scale_min = 0.4
+	pm.scale_max = 1.0
+	pm.scale_curve = _shrink_curve()
+	p.process_material = pm
+	p.draw_pass_1 = _soft_quad(Color(1.0, 0.78, 0.38, 1.0), 0.07, true)
+	parent.add_child(p)
+	p.global_position = at
+	p.emitting = true
+	p.finished.connect(p.queue_free)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.75, 0.4)
+	l.light_energy = 2.2
+	l.omni_range = 2.5
+	parent.add_child(l)
+	l.global_position = at
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, 0.12)
+	tw.tween_callback(l.queue_free)
+
 ## A soft burst of dust and leaves where someone breaks out of the undergrowth.
 static func dust_burst(at: Vector3, parent: Node) -> void:
 	var p := GPUParticles3D.new()

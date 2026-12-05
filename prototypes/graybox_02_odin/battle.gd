@@ -381,6 +381,20 @@ func formation_left() -> float:
 	var d := BattleTuning.start_delay if start_delay < 0.0 else start_delay
 	return maxf(0.0, d - _since_ready) if not started else 0.0
 
+const FINAL_BLOW_TIME := 0.9   ## real seconds the last kill of a fight plays in slow motion
+const FINAL_BLOW_SPEED := 0.3
+## The last foe falls: everything slows for a moment, so the end of a fight is felt, not just read.
+func _final_blow() -> void:
+	if not is_inside_tree():
+		return
+	world_speed = 1.0
+	Engine.time_scale = FINAL_BLOW_SPEED
+	impact.emit(0.45)
+	get_tree().create_timer(FINAL_BLOW_TIME, true, false, true).timeout.connect(func(): Engine.time_scale = 1.0)
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0   # never leave the game slowed
+
 const HITSTOP_SPEED := 0.15
 ## A kill lands with weight: the fight freezes for a blink (never while Odin slows time).
 func _hit_stop() -> void:
@@ -532,7 +546,9 @@ func on_hit(attacker: CombatUnit, _victim: CombatUnit) -> void:
 func on_death(unit: CombatUnit, _killer: CombatUnit) -> void:
 	if unit.team == CombatUnit.Team.ENEMY:
 		gunst.add(BattleTuning.gunst_per_kill)
-		if mechanics:
+		if mechanics and living(CombatUnit.Team.ENEMY).is_empty() and wave >= waves.size():
+			_final_blow()
+		elif mechanics:
 			_hit_stop()
 		if mechanics and not unit.dedicated:   # Odin's favour rises with every fallen foe: show it
 			_float_text(unit.vis_pos() + Vector3(0, 2.0, 0), "+%d" % roundi(BattleTuning.gunst_per_kill), Color(1.0, 0.82, 0.35, 0.9))

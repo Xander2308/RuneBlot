@@ -195,3 +195,47 @@ func test_warriors_open_with_a_boar_snout_charge() -> void:
 	w._land_hit()
 	assert_true(g.pos2().distance_to(p2) < 0.1, "only the opening blow does that")
 	b.queue_free()
+
+func test_the_last_enemy_falls_in_slow_motion() -> void:
+	var b := _battle([["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, 0)]], [["grunt", Vector3(6, 0, 0)], ["grunt", Vector3(6, 0, 2)]])
+	await _frames(2)
+	var w: CombatUnit = _unit(b, "warrior")[0]
+	var gs: Array = _unit(b, "grunt")
+	gs[0].take_damage(9999.0, w)
+	assert_true(Engine.time_scale == 1.0, "an ordinary kill: no slow motion")
+	gs[1].take_damage(9999.0, w)
+	assert_true(Engine.time_scale < 0.5, "the last one: the world slows (%.2f)" % Engine.time_scale)
+	await tree.create_timer(Battle.FINAL_BLOW_TIME + 0.3, true, false, true).timeout
+	assert_eq(Engine.time_scale, 1.0, "and runs on again")
+	b.queue_free()
+
+func test_a_slain_fighter_is_thrown_back_from_the_blow() -> void:
+	var b := _battle([["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, 0)]], [["grunt", Vector3(3, 0, 0)], ["grunt", Vector3(6, 0, 4)]])
+	await _frames(2)
+	var w: CombatUnit = _unit(b, "warrior")[0]
+	var g: CombatUnit = _unit(b, "grunt")[0]
+	g.take_damage(9999.0, w)
+	await tree.create_timer(0.5, true, false, true).timeout
+	var off := g._visual.global_position.x - g.global_position.x
+	assert_true(off > 0.25, "the body lands away from the killer (%.2f)" % off)
+	b.queue_free()
+
+func test_several_attackers_surround_one_foe_instead_of_queuing() -> void:
+	var troop := [["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, 0)], ["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, 1.4)], ["warrior", TroopMember.Role.WARRIOR, Vector3(0, 0, -1.4)]]
+	var b := _battle(troop, [["grunt", Vector3(7, 0, 0)]])
+	await _frames(2)
+	var g: CombatUnit = _unit(b, "grunt")[0]
+	g.max_hp = 99999.0
+	g.hp = 99999.0
+	g.apply_root(99.0)
+	await _frames(840)   # 7 s: the charges, the approach, the spreading
+	var angs := []
+	for w in _unit(b, "warrior"):
+		var d: Vector2 = w.pos2() - g.pos2()
+		angs.append(d.angle())
+	var closest := INF
+	for i in angs.size():
+		for j in range(i + 1, angs.size()):
+			closest = minf(closest, absf(angle_difference(angs[i], angs[j])))
+	assert_true(closest > 0.75, "they spread round it (closest pair %.2f rad apart)" % closest)
+	b.queue_free()
