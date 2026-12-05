@@ -23,24 +23,24 @@ const BIG_FIGHT := Vector3(2, 0, -3)
 
 ## The island's shore (cliff top), with the bay notch top right.
 const OUTLINE := [Vector2(-58, -6.5), Vector2(-53, -23), Vector2(-43, -32), Vector2(-25, -37), Vector2(-10, -41),
-	Vector2(7.6, -40), Vector2(13, -29), Vector2(20, -18), Vector2(30, -26), Vector2(43, -30), Vector2(53, -23),
+	Vector2(8.5, -40), Vector2(11, -28), Vector2(16, -19), Vector2(21, -16), Vector2(27, -21), Vector2(32, -30), Vector2(36, -38), Vector2(45, -33), Vector2(53, -23),
 	Vector2(59, -5), Vector2(58, 16), Vector2(50, 36), Vector2(30, 41), Vector2(5, 41), Vector2(-20, 40),
 	Vector2(-38, 36), Vector2(-52, 25), Vector2(-58, 10)]
 
 ## Plateaus: [name, polygon, height]. Later entries sit on top.
 const TERRACES := [
 	["Strand", [Vector2(-44, 31), Vector2(-22, 35), Vector2(0, 36), Vector2(8, 38), Vector2(6, 44), Vector2(-24, 44), Vector2(-46, 38)], 1.2],
-	["Steg", [Vector2(21, -17), Vector2(27, -21), Vector2(31, -18), Vector2(27, -13)], 1.2],
+	["Steg", [Vector2(24, -16), Vector2(28.5, -20.5), Vector2(33, -18), Vector2(30, -13)], 1.2],
 	["Kampfplateau", [Vector2(-15, -18), Vector2(-2.5, -21), Vector2(10, -18), Vector2(17, -12), Vector2(19, -3), Vector2(16, 6.5),
 		Vector2(10, 12), Vector2(-5, 12), Vector2(-15, 6.5), Vector2(-20, -3), Vector2(-18, -13)], 12.0],
 	["Dorf links", [Vector2(-56, -10), Vector2(-51, -24), Vector2(-41, -31), Vector2(-26, -32), Vector2(-22, -24), Vector2(-21.5, -14),
 		Vector2(-24, -9), Vector2(-36, -6.5), Vector2(-48, 0)], 15.5],
 	["Weide", [Vector2(-27, -33), Vector2(-21, -34), Vector2(0, -39), Vector2(7.6, -38), Vector2(7.6, -30), Vector2(-2.5, -26), Vector2(-22.5, -23)], 15.5],
-	["Dorf rechts", [Vector2(33, -26), Vector2(46, -28), Vector2(55, -18), Vector2(56, 0), Vector2(48, 6.5), Vector2(36, 5), Vector2(31, -6.5), Vector2(32.5, -14)], 10.0],
+	["Dorf rechts", [Vector2(37, -30), Vector2(46, -30), Vector2(55, -18), Vector2(56, 0), Vector2(48, 6.5), Vector2(36, 5), Vector2(31, -6.5), Vector2(34, -20)], 10.0],
 ]
 
 ## River centre line: from the bay down to the south shore.
-const RIVER := [Vector3(19, 0, -20), Vector3(21, 0, -13), Vector3(27, 0, -4), Vector3(26, 0, 4), Vector3(18, 0, 12),
+const RIVER := [Vector3(19, 0, -22), Vector3(21, 0, -13), Vector3(27, 0, -4), Vector3(26, 0, 4), Vector3(18, 0, 12),
 	Vector3(8, 0, 18), Vector3(4, 0, 23), Vector3(3.5, 0, 32), Vector3(4, 0, 46)]
 
 ## Staircases over the cliffs: [top/start, bottom/end, width]; heights come from the plateaus.
@@ -48,7 +48,7 @@ const RAMPS := [
 	[Vector3(-34, 0, -8), Vector3(-38, 0, 4), 3.6],    # village → forest terrace
 	[Vector3(-12, 0, 22), Vector3(-4, 0, 10), 3.6],    # forest terrace → battle plateau
 	[Vector3(34, 0, 10), Vector3(40, 0, 4), 3.6],      # east lowland → goal village
-	[Vector3(34, 0, -15), Vector3(28, 0, -18), 3.0],   # goal village → docks
+	[Vector3(36, 0, -15), Vector3(30.5, 0, -17), 3.0],   # goal village → docks
 ]
 
 ## Bridges: [from, to, width]. The first runs down from the plateau gate over the river.
@@ -69,7 +69,7 @@ const PATHS := [
 	[Vector3(30, 0, 8), Vector3(34, 0, 10)],
 	[Vector3(30, 0, 8), Vector3(24, 0, 18), Vector3(14, 0, 26), Vector3(9, 0, 26)],
 	[Vector3(40, 0, 4), Vector3(44, 0, -4), GOAL],
-	[Vector3(44, 0, -4), Vector3(38, 0, -12), Vector3(34, 0, -15)],
+	[Vector3(44, 0, -4), Vector3(40, 0, -12), Vector3(36, 0, -15)],
 ]
 
 ## Ambushes (each happens once): [name, position, optional detour?]
@@ -77,7 +77,7 @@ const AMBUSHES := [
 	["Waldrand", Vector3(-26, 0, 14), false],
 	["Weide", Vector3(-6, 0, -32), true],
 	["Brücke", Vector3(26, 0, 6.8), false],
-	["Steg", Vector3(24.5, 0, -18), true],
+	["Steg", Vector3(28.5, 0, -17), true],
 	["Südweiden", Vector3(20, 0, 24), true],
 ]
 

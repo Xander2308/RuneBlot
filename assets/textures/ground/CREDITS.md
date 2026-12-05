@@ -13,3 +13,4 @@ Auf 1K verkleinert, Normal-Maps (OpenGL) als JPG.
 - assets/models/odin/bowl, coin, bone_long – Odins Schale und Wurfteile
 - assets/models/battle/bonfire_big, axe – Lagerfeuer, Bartaxt
 - assets/models/hoehle/throne, raven – Hlidskjalf und Raben (Odins Höhle)
+- assets/models/island/longship, cow, sheep, horse – Level-1-Insel
